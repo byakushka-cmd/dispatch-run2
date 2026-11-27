@@ -121,6 +121,21 @@ Where the spec leaves a case open, the service does this:
   within 10 minutes, most urgent first; the `orders` rows stay exactly the first 50 of
   `GET /orders` with the chosen status.
 
+### The operations console (stage 3)
+
+- `courier-{courier_id}-shift` holds exactly `start-end` (for example `3600-28800`), and
+  nothing for a courier without a shift. Beside it, and larger, the shift reads as clock
+  times (`01:00–08:00`, or "All day"), with a word for where the courier is in it at the
+  day clock (the summary's `at`, never the browser's clock): "On shift", "Ends in N min"
+  (within 30 minutes), "Starts in N min" (within an hour) or "Starts at HH:MM", and "Off
+  shift", or "Off shift · finishing N orders" for a courier still carrying orders. An "Off
+  shift" chip narrows the courier list to couriers not on shift.
+- An order's `eta` shows under its promised time as "Estimated HH:MM:SS", with "N min late"
+  when it is after `promised_by`. A scheduled order shows "Booked for HH:MM" under its id.
+- The attention list has three kinds, most urgent first: Late (`promised_by` has passed,
+  longest overdue first), Will be late (`eta` after `promised_by`, earliest promise first)
+  and Due within 10 min. An order booked for later is not listed until one of these holds.
+
 ### The stage-2 starting policy (`DISPATCH_POLICY=baseline2`)
 
 `app/policies/baseline2.py` is the spec's stage-2 starting policy, the zero mark of the
