@@ -366,7 +366,9 @@ function alertItem(order, at) {
   if (kind === "late") when = `late by ${duration(left)}`;
   else if (kind === "risk") when = `estimated ${duration(predictedLate(order))} late`;
   else when = left === 0 ? "due now" : `due in ${duration(left)}`;
-  const who = order.courier_id ? `courier ${order.courier_id}` : "no courier yet";
+  const who = order.courier_id
+    ? el("span", { class: "alert-courier", text: `courier ${order.courier_id}` })
+    : "no courier yet";
   const arrives = hasEta(order) ? ` · estimated delivery ${clock(order.eta)}` : "";
   const facts = el("dl", { class: "facts" },
     el("dt", { text: "Status" }), el("dd", { text: `${ORDER_WORDS[order.status]} (${order.status})` }),
@@ -386,7 +388,7 @@ function alertItem(order, at) {
         el("span", { class: "badge", text: BADGES[kind] }),
         el("span", { class: "alert-id", text: order.order_id }),
         el("span", { class: "alert-when", text: when }),
-        el("span", { class: "alert-what", text: `${ORDER_WORDS[order.status]} · ${who}${arrives}` })),
+        el("span", { class: "alert-what" }, `${ORDER_WORDS[order.status]} · `, who, arrives)),
       facts));
 }
 
@@ -409,7 +411,8 @@ function etaLine(order) {
   if (!hasEta(order)) return null;
   const late = predictedLate(order);
   return el("span", { class: late > 0 ? "eta behind" : "eta" },
-    `Estimated ${clock(order.eta)}`, late > 0 ? ` · ${duration(late)} late` : " · on time");
+    `Estimated ${clock(order.eta)} · `,
+    el("span", { class: "eta-verdict", text: late > 0 ? `${duration(late)} late` : "on time" }));
 }
 
 function renderOrders(day) {
