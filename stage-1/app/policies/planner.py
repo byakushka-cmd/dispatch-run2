@@ -72,21 +72,43 @@ class Policy:
 
     name = "planner"
 
-    @staticmethod
-    def _queues(state) -> dict:
+    def _queues(self, state) -> dict:
         """Every courier's queue, holding only orders still waiting (the core may have
-        dispatched one itself)."""
-        stored = state.plan.get("queues", {})
-        return {courier_id: [o for o in stored.get(courier_id, ()) if o in state.waiting]
-                for courier_id in sorted(state.couriers)}
+        dispatched one itself). The plan is read tolerantly: it may come from an import or
+        from another policy, so a waiting order no queue holds is placed again."""
+        stored = state.plan.get("queues")
+        stored = stored if isinstance(stored, dict) else {}
+        queues, held = {}, set()
+        for courier_id in sorted(state.couriers):
+            queue = stored.get(courier_id)
+            queues[courier_id] = []
+            for order_id in queue if isinstance(queue, list) else ():
+                if isinstance(order_id, str) and order_id in state.waiting \
+                        and order_id not in held:
+                    held.add(order_id)
+                    queues[courier_id].append(order_id)
+        for order_id in state.waiting:
+            if order_id not in held and queues:
+                order = state.orders[order_id]
+                best = self._place(state, queues, order)[0]
+                if best is None:    # no queue can take it in time: whoever is free first
+                    courier_id = min(queues, key=lambda c: (carry(
+                        state, next_free(state, state.couriers[c]),
+                        [state.orders[o] for o in queues[c]] + [order], strict=False)[1], c))
+                    queues[courier_id].append(order_id)
+                else:
+                    queues[best[3]].insert(best[4], order_id)
+        return queues
 
     @staticmethod
     def _store(state, queues) -> None:
         state.plan["queues"] = {c: q for c, q in queues.items() if q}
 
-    def admit(self, state, order) -> bool:
-        queues = self._queues(state)
-        best = None             # (score, rise, added seconds, courier_id, position)
+    @staticmethod
+    def _place(state, queues, order):
+        """The best place for `order`, `(score, rise, added seconds, courier_id, position)`
+        or None, and how many couriers are booked past the horizon."""
+        best = None
         booked = 0
         for courier_id, queue in queues.items():
             queued = [state.orders[o] for o in queue]
@@ -101,6 +123,11 @@ class Policy:
                 score = rise - TIME_VALUE * added
                 if best is None or score > best[0]:
                     best = (score, rise, added, courier_id, position)
+        return best, booked
+
+    def admit(self, state, order) -> bool:
+        queues = self._queues(state)
+        best, booked = self._place(state, queues, order)
         if best is None:
             return False
         _, rise, added, courier_id, position = best
