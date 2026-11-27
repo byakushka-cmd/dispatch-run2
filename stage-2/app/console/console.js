@@ -281,9 +281,9 @@ function render(day, withOrders = true) {
   $("delivered-share").textContent = s.accepted ? ` · ${share}% of accepted` : "";
   $("value-main").textContent = shekels(s.value);
   $("value-main").classList.toggle("negative", s.value < 0);
-  $("split").textContent = `Paid out so far: restaurants ${shekels(s.restaurant_total)}, `
+  $("split").textContent = `Money from delivered orders: restaurants ${shekels(s.restaurant_total)}, `
     + `couriers ${shekels(s.courier_total)}, platform ${shekels(s.platform_total)}.`;
-  $("read-at").textContent = `Day as of ${clock(s.at)} · read at `
+  $("read-at").textContent = `Day clock ${clock(s.at)} · read at `
     + `${new Date().toLocaleTimeString("en-GB")} on this computer`;
   renderAlerts(day);
   if (withOrders) renderOrders(day);
