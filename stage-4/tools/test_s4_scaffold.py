@@ -22,6 +22,7 @@ from test_s3_core import call, make, place, report, tick  # noqa: E402
 NEW_ORDER = ("cancelled_at", "second_restaurant_id", "second_ready_at", "second_picked_up_at",
              "assignments")
 NEW_COURIER = ("offline", "last_report")
+NEW_LEDGER = ("second_restaurant_id", "second_restaurant")
 
 
 def test_every_stop_has_one_place_and_ready_time(tmp_path):
@@ -58,23 +59,25 @@ def test_a_dispatch_is_recorded_in_the_order_history_and_survives_an_export(tmp_
     other = Service(str(tmp_path / "other"), "greedy")
     assert call(other, "POST", "/_test/import", body=exported)[0] == 204
     assert call(other, "GET", "/_test/export")[1] == exported
-    # `assignments` stays internal; the order object gains the second restaurant's three
-    # fields (stage 4, Two-restaurant orders), null for an order from one restaurant.
+    # The order object gains `cancelled_at` and the second restaurant's three fields, null
+    # for an order from one restaurant, and the courier record `offline` (stage 4); the
+    # dispatch history stays internal.
     public = call(svc, "GET", "/orders/o000001", "cu1")[1]
     assert "assignments" not in public
-    assert {k: public[k] for k in NEW_ORDER[1:4]} == dict.fromkeys(NEW_ORDER[1:4])
-    record = call(svc, "GET", "/couriers/c1", "k1")[1]
-    assert "offline" not in record
+    assert {k: public[k] for k in NEW_ORDER[:4]} == dict.fromkeys(NEW_ORDER[:4])
+    assert call(svc, "GET", "/couriers/c1", "k1")[1]["offline"] is False
 
 
 def strip(doc):
-    """`doc` as the stage-3 service would have exported it: no stage-4 field."""
+    """`doc` as the stage-3 service would have exported it: version 3, no stage-4 field."""
     state = dict(doc["state"])
     state["orders"] = [{k: v for k, v in o.items() if k not in NEW_ORDER}
                        for o in state["orders"]]
     state["couriers"] = [{k: v for k, v in c.items() if k not in NEW_COURIER}
                          for c in state["couriers"]]
-    return {**doc, "state": state, "checksum": checksum(state, doc["responses"])}
+    state["ledger"] = [{k: v for k, v in e.items() if k not in NEW_LEDGER}
+                       for e in state["ledger"]]
+    return {**doc, "version": 3, "state": state, "checksum": checksum(state, doc["responses"])}
 
 
 def test_a_stage_3_document_imports_with_the_stage_4_fields_defaulted(tmp_path):

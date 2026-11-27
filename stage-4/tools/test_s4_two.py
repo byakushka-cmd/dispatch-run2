@@ -20,6 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from app.model import split_two  # noqa: E402
 from app.service import Service  # noqa: E402
 from test_s3_core import OPS, call, make, report, tick  # noqa: E402
+from test_s4_scaffold import strip  # noqa: E402
 
 S = "second_pickup"
 # r1 at (100, 100), 600 s of preparation (from test_s3_core.town); r2 10 blocks north of it
@@ -411,12 +412,9 @@ def test_a_stage_3_ledger_entry_is_imported_from_one_restaurant(tmp_path):
     dispatch(svc, oid, 0)
     ok(report(svc, "picked_up", oid, 600))
     ok(report(svc, "delivered", oid, 800))
-    doc = ok(call(svc, "GET", "/_test/export"))
-    state = dict(doc["state"])
-    state["ledger"] = [{k: v for k, v in e.items() if not k.startswith("second_")}
-                       for e in state["ledger"]]
-    from app.transfer import checksum  # pylint: disable=import-outside-toplevel
-    doc = {**doc, "state": state, "checksum": checksum(state, doc["responses"])}
+    # as the stage-3 service would have exported it: version 3, no stage-4 field (T1)
+    doc = strip(ok(call(svc, "GET", "/_test/export")))
+    assert all("second_restaurant" not in e for e in doc["state"]["ledger"])
     other = Service(str(tmp_path / "other"), "greedy")
     assert call(other, "POST", "/_test/import", body=doc)[0] == 204
     entry = ok(call(other, "GET", "/ledger", OPS))["entries"][0]
