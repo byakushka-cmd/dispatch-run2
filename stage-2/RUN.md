@@ -140,3 +140,28 @@ prints value, ceiling and score per day. Where its text leaves a choice open, it
 - A plan that no longer fits its route (after a report, or a dispatch made by the
   overdue-order safety net) is rebuilt as the route followed by its still-waiting planned
   orders, each pickup then dropoff, in plan order.
+
+### The stage-2 default policy (`planner2`)
+
+`app/policies/planner2.py` is the default (no `DISPATCH_POLICY` set). It keeps the starting
+policy's plans of stops, its rules for an impossible plan and its placement (where the plan's
+value rises most; lowest `courier_id`, then the earliest positions, on a tie), and differs in
+five ways:
+
+- Late binding: a planned order is dispatched only when its courier must leave for the pickup
+  now (an idle courier leaving at the next tick would arrive after `ready_at`, or the courier
+  already holds orders and is not on its way). Until then the order may still move to
+  another plan.
+- Re-planning: once a minute, up to 50 undispatched orders of plans that deliver late move to
+  the place in another plan that raises the planned value by at least 100 agorot.
+- Admission: an order is accepted if its best place raises a plan's value by at least a
+  quarter of its price, and the rise also pays for the courier time it adds, priced by the
+  share of couriers whose plans run more than 30 minutes ahead (cubed, 12 agorot a second
+  when all are). An idle courier with an empty plan is never refused on price.
+- Orphans: a waiting order no plan holds (after an upgrade import) is placed again.
+- Pulling: an idle courier with an empty plan takes an undispatched order off a plan that
+  runs more than 30 minutes ahead, when the planned value does not fall.
+
+Everything it keeps is in `state.plan`, so it is journaled, restored and exported.
+`tools/bench.py` compares it with `baseline2` on fresh days: run one service with
+`DISPATCH_POLICY=baseline2` as the `baseline` target and one without it as the candidate.
