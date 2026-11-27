@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import pathlib
+import random
 import statistics
 import sys
 import time
@@ -78,6 +79,33 @@ def parse_sizes(text: str, restaurants: int) -> list[tuple[int, int, int]]:
             sys.exit(f"bad size {part!r}: ORDERSxCOURIERS or ORDERSxCOURIERSxRESTAURANTS")
         sizes.append((numbers + [restaurants])[:3])
     return [tuple(size) for size in sizes]
+
+
+# The rush mix: the simulator's stage-3 day of a size, with heavier rush-hour traffic and
+# every courier on a shift. It is drawn by its own rng, seeded "<seed>-rush", so the orders,
+# places and couriers are the simulator's own and only the traffic and the shifts differ.
+RUSH = ((0, 20), (0.12, 40), (0.26, 22), (0.58, 48), (0.80, 26))   # (share of day, s/block)
+SHIFTS = ((0, 0.55), (0.40, None), (0.15, 0.85))   # early, late (to length + 7200), middle
+
+
+def rush_mix(day: dict) -> dict:
+    """Make `day` (a stage-3 day of `make_day`) a rush-mix day, in place, and return it:
+    each rush rate is RUSH's give or take 4 s a block, and every courier works one of the
+    three SHIFTS, chosen at random."""
+    rng = random.Random(f"{day['seed']}-rush")
+    length = day["length"]
+
+    def minute(share: float) -> int:
+        return int(length * share) // 60 * 60
+
+    day["reset"]["traffic"] = [
+        {"from": minute(share), "seconds_per_block": rate + (rng.randrange(-4, 5) if share else 0)}
+        for share, rate in RUSH]
+    for courier in day["reset"]["couriers"]:
+        begin, end = rng.choice(SHIFTS)
+        courier["shift"] = {"start": minute(begin),
+                            "end": length + 7200 if end is None else minute(end)}
+    return day
 
 
 def outcome(world, played) -> dict:
@@ -146,6 +174,8 @@ def by_size(days: list, name: str) -> dict:
     sizes = {}
     for day in days:
         key = f"{day['orders']}x{day['couriers']}x{day['restaurants']}"
+        if day.get("mix", "sim") != "sim":
+            key += f" {day['mix']}"
         sizes.setdefault(key, []).append(day)
     summary = {}
     for key, group in sizes.items():
@@ -169,6 +199,9 @@ def main() -> int:
     parser.add_argument("--restaurants", type=int, default=120)
     parser.add_argument("--seeds", default="1-8")
     parser.add_argument("--stage", type=int, default=3, choices=(1, 2, 3))
+    parser.add_argument("--mix", default="sim", choices=("sim", "rush"),
+                        help="rush: stage-3 days with heavier rush traffic and every courier "
+                             "on a shift (see rush_mix)")
     parser.add_argument("--skip-past-audit", action="store_true",
                         help="do not fail a day on the audit's as_of part")
     parser.add_argument("--out", required=True, help="a new folder for the report")
@@ -184,8 +217,12 @@ def main() -> int:
         for seed in parse_range(args.seeds):
             day = world.make_day(seed, orders=orders, couriers=couriers,
                                  restaurants=restaurants, stage=args.stage)
+            if args.mix == "rush":
+                if args.stage != 3:
+                    sys.exit("--mix rush needs --stage 3")
+                rush_mix(day)
             row = {"seed": seed, "orders": orders, "couriers": couriers,
-                   "restaurants": restaurants,
+                   "restaurants": restaurants, "mix": args.mix,
                    "ceiling": sum(o["price"] for o in day["orders"]), "targets": {}}
             for name, url in targets.items():
                 row["targets"][name] = play_one(world, http_class, url, day, args.stage,

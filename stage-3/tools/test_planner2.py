@@ -26,9 +26,10 @@ def decide(policy, state):
     return dispatches, {c: list(map(tuple, r)) for c, r in routes.items()}
 
 
-def test_it_is_the_default():
-    assert DEFAULT == "planner2"
-    assert make().name == "planner2"
+def test_it_is_still_offered():
+    """Stage 3's default is planner3 (tools/test_planner3.py); planner2 stays selectable."""
+    assert DEFAULT == "planner3"
+    assert make("planner2").name == "planner2"
 
 
 def test_an_idle_courier_waits_while_it_can_still_be_there_by_ready_at():
