@@ -109,7 +109,9 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 .filter select { font: inherit; color: var(--ink); padding: 6px 8px; border-radius: 8px; border: 1px solid #b8c1cc; background: #fff; }
 
 /* ---------- attention ---------- */
-.attention { border-left: 4px solid var(--late); }
+.attention { border-left: 4px solid var(--line); }
+.attention.late { border-left-color: var(--late); }
+.attention.soon { border-left-color: var(--soon); }
 .alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .alert details { border: 1px solid var(--line); border-radius: 8px; }
 .alert summary {
@@ -180,11 +182,15 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
   .panel { padding: 12px; }
   .grid thead { display: none; }
   .grid, .grid tbody { display: block; }
-  .grid tbody tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid #edf0f3; }
+  .grid tbody tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 12px; border-bottom: 1px solid #edf0f3; }
   .grid tbody tr > * { padding: 0; border: 0; }
+  .grid .raw { display: inline; margin-left: 6px; }
   .orders .who .label { display: inline; color: var(--muted); }
-  .orders .when, .orders .who { grid-column: 1 / 2; }
+  .orders .id { grid-column: 1; grid-row: 1; }
   .orders .money { grid-column: 2; grid-row: 1; text-align: right; }
+  .orders .status { grid-column: 1 / -1; grid-row: 2; }
+  .orders .who { grid-column: 1; grid-row: 3; }
+  .orders .when { grid-column: 2; grid-row: 3; text-align: right; }
   .couriers .route { grid-column: 1 / -1; }
   .table-wrap, .table-wrap.tall { max-height: 65vh; }
   .filter { flex: 1 1 100%; }

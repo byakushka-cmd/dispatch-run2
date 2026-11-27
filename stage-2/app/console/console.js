@@ -25,7 +25,6 @@ const COURIER_WORDS = {
 };
 
 const $ = (id) => document.getElementById(id);
-let generation = 0;          // only the newest read may change the page
 let view = { day: null, alertKind: "all", courierShow: "all", alertsAll: false };
 
 /* ---------- formatting ---------- */
@@ -74,16 +73,28 @@ function el(tag, attrs = {}, ...children) {
 
 class Refused extends Error {}
 
-async function call(path, token) {
-  let answer;
+const RETRY_AFTER = 400;     // ms before the one retry of a read the network dropped
+
+async function fetchOnce(path, token) {
   try {
-    answer = await fetch(path, {
+    return await fetch(path, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       cache: "no-store",
     });
   } catch (error) {
-    throw new Error("the service could not be reached");
+    return null;             // the service could not be reached
   }
+}
+
+// A GET of the API. 401 and 403 are a refused token; a dropped connection or a 5xx is
+// tried once more before it counts as a failure (reads change nothing, so this is safe).
+async function call(path, token) {
+  let answer = await fetchOnce(path, token);
+  if (answer === null || answer.status >= 500) {
+    await new Promise((done) => setTimeout(done, RETRY_AFTER));
+    answer = await fetchOnce(path, token);
+  }
+  if (answer === null) throw new Error("the service could not be reached");
   if (answer.status === 401 || answer.status === 403) throw new Refused();
   if (!answer.ok) throw new Error(`the service answered ${answer.status}`);
   return answer.json();
@@ -129,6 +140,11 @@ async function readDay(token, status) {
 
 /* ---------- page states ---------- */
 
+// Two kinds of read can be in flight: the whole day (Open, Refresh) and the order rows
+// alone (a new status filter). Each kind has a counter, so only its newest read changes
+// the page, and a filter chosen while a refresh is under way keeps its own rows.
+const reads = { day: 0, orders: 0, dayPending: false, ordersPending: false };
+
 function setNotice(text, kind) {
   const notice = $("notice");
   notice.hidden = !text;
@@ -136,14 +152,24 @@ function setNotice(text, kind) {
   notice.className = `notice ${kind || ""}`;
 }
 
-function showRefused() {
+function showBusy() {
+  const busy = reads.dayPending || reads.ordersPending;
+  if (busy) document.body.setAttribute("aria-busy", "true");
+  else document.body.removeAttribute("aria-busy");
+}
+
+function showRefused(message) {
+  reads.day += 1;            // nothing still in flight may put the day back
+  reads.orders += 1;
+  reads.dayPending = reads.ordersPending = false;
+  showBusy();
   const day = $("day");
   if (day) day.remove();
   view.day = null;
   $("intro").hidden = false;
   const error = $("error");
-  error.textContent = "This token is not the ops token, so the day is not shown. "
-    + "Check the token and press Open again.";
+  error.textContent = message || ("This token is not the ops token, so the day is not shown. "
+    + "Check the token and press Open again.");
   error.hidden = false;
   setNotice("");
   $("read-at").textContent = "Operations view of the day's orders and couriers";
@@ -161,28 +187,34 @@ function ensureDay() {
 
 async function open(keepView) {
   const token = $("token").value.trim();
-  const mine = ++generation;
   if (!token) {
-    showRefused();
-    $("error").textContent = "Enter the ops token, then press Open.";
+    showRefused("Enter the ops token, then press Open.");
     return;
   }
+  const mine = ++reads.day;
+  const ordersMine = ++reads.orders;
+  $("error").hidden = true;    // an earlier refusal says nothing about this token
   const status = $("orders-status") ? $("orders-status").value : "";
+  reads.dayPending = true;
+  showBusy();
   setNotice(view.day ? "Reading the day again…" : "Reading the day…", "loading");
-  document.body.setAttribute("aria-busy", "true");
   try {
     const day = await readDay(token, status);
-    if (mine !== generation) return;
+    if (mine !== reads.day) return;
     $("error").hidden = true;
     $("error").textContent = "";
     $("intro").hidden = true;
     ensureDay();
     if (!keepView) view = { ...view, alertKind: "all", alertsAll: false };
+    if (ordersMine !== reads.orders && view.day) {
+      day.orders = view.day.orders;   // a filter chosen meanwhile keeps its own rows
+      day.status = view.day.status;
+    }
     view.day = day;
-    render(day);
+    render(day, ordersMine === reads.orders || !reads.ordersPending);
     setNotice("");
   } catch (error) {
-    if (mine !== generation) return;
+    if (mine !== reads.day) return;
     if (error instanceof Refused) {
       showRefused();
     } else if (view.day) {
@@ -192,7 +224,10 @@ async function open(keepView) {
       setNotice(`Could not read the day: ${error.message}. Press Open to try again.`, "problem");
     }
   } finally {
-    if (mine === generation) document.body.removeAttribute("aria-busy");
+    if (mine === reads.day) {
+      reads.dayPending = false;
+      showBusy();
+    }
   }
 }
 
@@ -200,25 +235,40 @@ async function changeFilter() {
   if (!view.day) return;
   const token = $("token").value.trim();
   const status = $("orders-status").value;
-  const mine = ++generation;
-  setNotice("Reading the orders…", "loading");
+  const mine = ++reads.orders;
+  reads.ordersPending = true;
+  showBusy();
+  // Rows of another status never stay under the new choice while it is read.
+  $("orders").replaceChildren();
+  $("orders-empty").hidden = true;
+  $("orders-note").textContent = "Reading the orders…";
   try {
     const orders = await readOrders(token, status);
-    if (mine !== generation) return;
+    if (mine !== reads.orders) return;
     view.day = { ...view.day, orders, status };
     renderOrders(view.day);
-    setNotice("");
   } catch (error) {
-    if (mine !== generation) return;
-    if (error instanceof Refused) showRefused();
-    else setNotice(`Could not read the orders: ${error.message}. Press Refresh to try again.`,
-      "problem");
+    if (mine !== reads.orders) return;
+    if (error instanceof Refused) {
+      showRefused();
+    } else {
+      $("orders-note").textContent = "";
+      const empty = $("orders-empty");
+      empty.textContent = `Could not read the orders: ${error.message}. `
+        + "Press Refresh to try again.";
+      empty.hidden = false;
+    }
+  } finally {
+    if (mine === reads.orders) {
+      reads.ordersPending = false;
+      showBusy();
+    }
   }
 }
 
 /* ---------- rendering ---------- */
 
-function render(day) {
+function render(day, withOrders = true) {
   const s = day.summary;
   $("summary-at").textContent = String(s.at);
   $("summary-accepted").textContent = String(s.accepted);
@@ -236,7 +286,7 @@ function render(day) {
   $("read-at").textContent = `Day as of ${clock(s.at)} · read at `
     + `${new Date().toLocaleTimeString("en-GB")} on this computer`;
   renderAlerts(day);
-  renderOrders(day);
+  if (withOrders) renderOrders(day);
   renderCouriers(day);
 }
 
@@ -254,6 +304,9 @@ function renderAlerts(day) {
   $("n-all").textContent = String(items.length);
   $("n-late").textContent = String(late.length);
   $("n-soon").textContent = String(soon.length);
+  const panel = document.querySelector(".attention");
+  panel.classList.toggle("late", late.length > 0);
+  panel.classList.toggle("soon", late.length === 0 && soon.length > 0);
   for (const chip of document.querySelectorAll(".attention .chip")) {
     chip.setAttribute("aria-pressed", String(chip.dataset.kind === view.alertKind));
   }
