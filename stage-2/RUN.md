@@ -117,3 +117,26 @@ Where the spec leaves a case open, the service does this:
 - The page also reads every undelivered order (paged by status) to list those late or due
   within 10 minutes, most urgent first; the `orders` rows stay exactly the first 50 of
   `GET /orders` with the chosen status.
+
+### The stage-2 starting policy (`DISPATCH_POLICY=baseline2`)
+
+`app/policies/baseline2.py` is the spec's stage-2 starting policy, the zero mark of the
+day's value; `tools/bench.py` plays the same fresh days against it and another policy and
+prints value, ceiling and score per day. Where its text leaves a choice open, it does this:
+
+- A plan's timeline starts now at the courier's location, except for a courier on its way:
+  it left `left_at` from its location for its route's first stop, and reaches it
+  `travel_seconds` later. At a pickup the courier waits until `ready_at`.
+- "Leave for an order's pickup" is the moment the courier leaves the stop before it, after
+  any wait there (or now, from where it is). A courier on its way has already left for its
+  first stop, so that stop is not checked against this rule.
+- The plan includes the orders the courier holds, so their worth counts in the plan's value
+  and the impossibility rules apply to them too. The value before an insertion is the
+  current plan's, worked out even if that plan has become impossible.
+- "Orders on board" are those picked up and not yet delivered; capacity limits them, while
+  dispatching needs room among the orders held.
+- "The planned orders whose pickups come first in its plan": the undispatched orders of the
+  plan in the order of their pickups, as many as the courier has room for.
+- A plan that no longer fits its route (after a report, or a dispatch made by the
+  overdue-order safety net) is rebuilt as the route followed by its still-waiting planned
+  orders, each pickup then dropoff, in plan order.

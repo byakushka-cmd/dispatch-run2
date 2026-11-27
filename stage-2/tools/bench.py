@@ -6,6 +6,10 @@ Usage (from anywhere, with the kickoff package's Python environment):
         --target baseline=http://127.0.0.1:18081 --target candidate=http://127.0.0.1:18082 \
         --sizes 800x80,1500x40,3000x120,5000x200 --seeds 1-8 --out <new check folder>
 
+Run each target with `DISPATCH_POLICY=baseline2` (the stage-2 zero mark) or the policy to
+compare. Days are stage-2 days (`--stage 2`: couriers of capacity 1 to 3, as the simulator
+draws them); `--stage 1` plays stage-1 days.
+
 `--kickoff` (or env KICKOFF_DIR) is the kickoff package folder; the bench uses its simulator
 `challenges/dispatch/test/world.py`, the one the judges play days with. Each target is a
 service already running at that URL; every target plays the same days. A target named
@@ -76,16 +80,27 @@ def outcome(world, played) -> dict:
     return counts
 
 
-def play_one(world, http_class, url: str, day: dict) -> dict:
+def audit(world, played, skip_past: bool) -> None:
+    """world.audit; with `skip_past`, a mismatch in its reading-the-past part is noted
+    rather than fatal (for services that do not read the past yet)."""
+    try:
+        world.audit(played)
+    except world.WorldError as error:
+        if not (skip_past and " as of " in str(error)):
+            raise
+
+
+def play_one(world, http_class, url: str, day: dict, stage: int,  # pylint: disable=too-many-arguments
+             skip_past: bool) -> dict:
     """Play `day` against the service at `url` and audit it."""
     service = http_class(url)
     entry = {}
     try:
-        played = world.World(day, service, 1)
+        played = world.World(day, service, stage)
         started = time.monotonic()
         played.play()
         entry["seconds"] = round(time.monotonic() - started, 1)
-        world.audit(played)
+        audit(world, played, skip_past)
         entry.update(value=played.result.value, accepted=len(played.result.orders),
                      refused=played.result.refused, **outcome(world, played))
     except (world.WorldError, world.httpx.HTTPError, KeyError, TypeError, ValueError) as error:
@@ -113,6 +128,9 @@ def main() -> int:
                         help="ORDERSxCOURIERS, comma separated")
     parser.add_argument("--restaurants", type=int, default=120)
     parser.add_argument("--seeds", default="1-8")
+    parser.add_argument("--stage", type=int, default=2, choices=(1, 2))
+    parser.add_argument("--skip-past-audit", action="store_true",
+                        help="do not fail a day on the audit's as_of part")
     parser.add_argument("--out", required=True, help="a new folder for the report")
     args = parser.parse_args()
 
@@ -125,11 +143,12 @@ def main() -> int:
     for orders, couriers in parse_sizes(args.sizes):
         for seed in parse_range(args.seeds):
             day = world.make_day(seed, orders=orders, couriers=couriers,
-                                 restaurants=args.restaurants, stage=1)
+                                 restaurants=args.restaurants, stage=args.stage)
             row = {"seed": seed, "orders": orders, "couriers": couriers,
                    "ceiling": sum(o["price"] for o in day["orders"]), "targets": {}}
             for name, url in targets.items():
-                row["targets"][name] = play_one(world, http_class, url, day)
+                row["targets"][name] = play_one(world, http_class, url, day, args.stage,
+                                                args.skip_past_audit)
             base = row["targets"].get("baseline", {}).get("value")
             for name, entry in row["targets"].items():
                 if name != "baseline":
