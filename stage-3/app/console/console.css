@@ -219,7 +219,7 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
   .couriers .load { grid-column: 2; grid-row: 1; text-align: right; }
   .couriers .status { grid-column: 1 / -1; grid-row: 2; }
   .couriers .shift { grid-column: 1 / -1; grid-row: 3; white-space: normal; }
-  .couriers .shift .hours { display: inline; margin-left: 6px; }
+  .couriers .shift .hours { display: inline; margin-left: 6px; white-space: nowrap; }  /* never "00:00–" / "03:18" */
   .couriers .shift .raw { display: inline-block; white-space: nowrap; }
   .couriers .route { grid-column: 1 / -1; grid-row: 4; }
   .grid .status, .grid .shift { min-width: 0; overflow-wrap: anywhere; white-space: normal; }

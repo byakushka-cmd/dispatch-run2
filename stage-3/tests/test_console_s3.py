@@ -165,6 +165,10 @@ def test_shift_shows_the_exact_value_and_a_readable_form(svc, page):
     for cid, (word, hours) in words.items():
         shown = row_text(page, f"courier-{cid}")
         assert word in shown and hours in shown, (cid, shown)
+        # The hours stay on one line, never broken at their dash.
+        lines = page.locator(f'[data-testid="courier-{cid}"] td.shift .hours').evaluate(
+            "e => e.getClientRects().length")
+        assert lines == 1, (cid, lines)
     # The readable hours are larger than the exact value beside them.
     cell = page.locator('[data-testid="courier-k-on"] td.shift')
     size = lambda sel: float(cell.locator(sel).evaluate("e => parseFloat(getComputedStyle(e).fontSize)"))
