@@ -47,7 +47,8 @@ def order_at(order, as_of: int) -> dict:
         else DISPATCHED if dispatched is not None else PLACED
     record = order.public()
     record.update(status=status, courier_id=order.courier_id if dispatched is not None else None,
-                  dispatched_at=dispatched, picked_up_at=picked, delivered_at=delivered)
+                  dispatched_at=dispatched, picked_up_at=picked, delivered_at=delivered,
+                  eta=None)          # stage 3: no estimate in a read of the past
     return record
 
 
