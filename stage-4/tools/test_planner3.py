@@ -43,9 +43,10 @@ def place(policy, state, new) -> bool:
     return accepted
 
 
-def test_planner3_is_the_default():
-    assert DEFAULT == "planner3"
-    assert make().name == "planner3"
+def test_planner3_stays_selectable():
+    """Stage 4's default is planner4 (tools/test_planner4.py); planner3 stays selectable."""
+    assert DEFAULT == "planner4"
+    assert make("planner3").name == "planner3"
 
 
 def test_a_plan_takes_the_rate_in_force():
