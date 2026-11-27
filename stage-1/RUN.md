@@ -35,3 +35,20 @@ PORT=8080 DATA_DIR=./data python -m app.main
 | `PORT` | 8080 | listening port |
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | where state is kept |
 | `DISPATCH_POLICY` | `DEFAULT` in `app/policies/__init__.py` | policy module name |
+
+## Recorded readings of the spec
+
+Where the spec leaves a case open, the service does this:
+
+- Ticks are refused with `409 stale_time` like every other request that carries `at`.
+- Checks run in the order token → permission → path ids → body → `Idempotency-Key` → repeat
+  → `stale_time` → state. Only responses produced after the repeat check are stored for
+  replay; `401`, `403`, `404` and `422` are not.
+- Permission is checked before path ids: a courier reading or reporting for any courier id
+  other than its own gets `403`, whether that id exists or not.
+- Idempotency keys are scoped to the caller's token; bodies are compared as parsed JSON.
+- `GET /ledger?after=` must name an order that has a ledger entry, otherwise `422`.
+- JSON booleans and non-integer numbers are wrong types for integer fields (`422`).
+- `/_test/export` returns `{"format": "dispatch-export", "version": 1, "state", "responses",
+  "checksum"}`; `/_test/import` refuses with `422` any document whose format, version or
+  checksum does not match, and changes nothing.
