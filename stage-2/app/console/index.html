@@ -4,9 +4,124 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dispatch console</title>
+<link rel="stylesheet" href="/console/console.css">
+<script src="/console/console.js" defer></script>
 </head>
 <body>
-<h1>Dispatch console</h1>
-<p>Placeholder: the console is built in task S2-T2.</p>
+<header class="bar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <h1>Dispatch console</h1>
+      <p class="sub" id="read-at">Operations view of the day's orders and couriers</p>
+    </div>
+  </div>
+  <form class="signin" id="signin" autocomplete="off">
+    <label for="token">Ops token</label>
+    <input id="token" name="token" type="text" data-testid="console-token"
+           placeholder="Paste the ops token" spellcheck="false" autocapitalize="off">
+    <button type="submit" class="primary" data-testid="console-open">Open</button>
+    <button type="button" id="refresh" data-testid="console-refresh">Refresh</button>
+  </form>
+</header>
+
+<main id="main">
+  <div class="error" id="error" data-testid="console-error" role="alert" hidden></div>
+  <div class="notice" id="notice" role="status" hidden></div>
+  <section class="intro" id="intro">
+    <h2>Sign in to see the day</h2>
+    <p>Enter the operations team's token and press <strong>Open</strong>. The console then
+      shows the day's totals, the orders that need attention, every order by status and what
+      each courier is doing. Press <strong>Refresh</strong> to read the day again.</p>
+  </section>
+
+</main>
+
+<!-- The day is put on the page only once a read with the ops token succeeds, and taken off
+     again when a token is refused. -->
+<template id="day-template">
+  <div id="day">
+    <section class="summary" aria-label="Day summary">
+      <div class="kpi">
+        <span class="kpi-label">Time of day</span>
+        <span class="kpi-main" id="at-clock"></span>
+        <span class="kpi-raw"><span data-testid="summary-at" id="summary-at"></span> s since the day started</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Orders accepted</span>
+        <span class="kpi-main" id="accepted-main"></span>
+        <span class="kpi-raw"><span data-testid="summary-accepted" id="summary-accepted"></span> orders</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Delivered</span>
+        <span class="kpi-main" id="delivered-main"></span>
+        <span class="kpi-raw"><span data-testid="summary-delivered" id="summary-delivered"></span> orders<span id="delivered-share"></span></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Day value</span>
+        <span class="kpi-main" id="value-main"></span>
+        <span class="kpi-raw"><span data-testid="summary-value" id="summary-value"></span> agorot</span>
+      </div>
+      <p class="split" id="split"></p>
+    </section>
+
+    <section class="panel attention" aria-labelledby="attention-title">
+      <div class="panel-head">
+        <h2 id="attention-title">Needs attention</h2>
+        <div class="chips" role="group" aria-label="Show">
+          <button type="button" class="chip" data-kind="all" aria-pressed="true">All <b id="n-all">0</b></button>
+          <button type="button" class="chip late" data-kind="late" aria-pressed="false">Late <b id="n-late">0</b></button>
+          <button type="button" class="chip soon" data-kind="soon" aria-pressed="false">Due within 10 min <b id="n-soon">0</b></button>
+        </div>
+      </div>
+      <p class="hint">Undelivered orders whose promised time has passed or comes within 10 minutes, most urgent first. Select one for its details.</p>
+      <ol class="alerts" id="alerts"></ol>
+      <p class="empty" id="alerts-empty" hidden></p>
+      <button type="button" class="more" id="alerts-more" hidden></button>
+    </section>
+
+    <section class="panel" aria-labelledby="orders-title">
+      <div class="panel-head">
+        <h2 id="orders-title">Orders</h2>
+        <label class="filter">Status
+          <select id="orders-status" data-testid="orders-status">
+            <option value="">All orders</option>
+            <option value="placed">Placed, waiting for a courier</option>
+            <option value="dispatched">Dispatched, courier heading to the restaurant</option>
+            <option value="picked_up">Picked up, on the way to the customer</option>
+            <option value="delivered">Delivered</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint" id="orders-note"></p>
+      <div class="table-wrap">
+        <table class="grid orders">
+          <thead><tr><th>Order</th><th>Status</th><th>Courier</th><th>Promised by</th><th>Price</th></tr></thead>
+          <tbody data-testid="orders" id="orders"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="orders-empty" hidden></p>
+    </section>
+
+    <section class="panel" aria-labelledby="couriers-title">
+      <div class="panel-head">
+        <h2 id="couriers-title">Couriers</h2>
+        <div class="chips" role="group" aria-label="Show couriers">
+          <button type="button" class="chip" data-show="all" aria-pressed="true">All <b id="c-all">0</b></button>
+          <button type="button" class="chip" data-show="idle" aria-pressed="false">Idle <b id="c-idle">0</b></button>
+          <button type="button" class="chip" data-show="busy" aria-pressed="false">Working <b id="c-busy">0</b></button>
+          <button type="button" class="chip" data-show="full" aria-pressed="false">Full <b id="c-full">0</b></button>
+        </div>
+      </div>
+      <div class="table-wrap tall">
+        <table class="grid couriers">
+          <thead><tr><th>Courier</th><th>Status</th><th>Load</th><th>Route: stops still to make</th></tr></thead>
+          <tbody data-testid="couriers" id="couriers"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="couriers-empty" hidden>This day has no couriers.</p>
+    </section>
+  </div>
+</template>
 </body>
 </html>
