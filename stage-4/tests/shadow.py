@@ -29,6 +29,10 @@ def blocks(a: dict, b: dict) -> int:
     return abs(a["x"] - b["x"]) + abs(a["y"] - b["y"])
 
 
+# stage 4, Two-restaurant orders: the order object's fields for an order from one restaurant
+SECOND_NONE = {"second_restaurant_id": None, "second_ready_at": None, "second_picked_up_at": None}
+
+
 def split(price: int, pay: int) -> dict:
     """stage-1 §9 with the stage-2 courier part: min(600 + pay, price - restaurant)."""
     restaurant = price * 70 // 100
@@ -95,7 +99,10 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
         self.at = at
         for o in orders:
             # stage-3 Upgrades: no order of an earlier stage's export is scheduled
-            self.orders[o["order_id"]] = {"scheduled_for": None, **o, "pay": 0}
+            # stage 4: and none of them is from two restaurants
+            # and none of them is cancelled
+            self.orders[o["order_id"]] = {"scheduled_for": None, **SECOND_NONE, "cancelled_at": None,
+                                          **o, "pay": 0}
         for cid, rec in couriers.items():
             c = self.couriers[cid]
             c.update(location=dict(rec["location"]), delivered_count=rec["delivered_count"])
@@ -109,7 +116,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
 
     # -- the spec's views ----------------------------------------------------
     def record(self, courier_id: str) -> dict:
-        """The courier record (stage 2; stage 3 adds `shift`)."""
+        """The courier record (stage 2; stage 3 adds `shift`, stage 4 `offline`)."""
         c = self.couriers[courier_id]
         route = [stop_dict(s) for s in c["route"]]
         return {"courier_id": courier_id,
@@ -117,7 +124,8 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                 ("to_pickup" if route[0]["action"] == "pickup" else "to_dropoff"),
                 "location": c["location"], "order_id": route[0]["order_id"] if route else None,
                 "delivered_count": c["delivered_count"], "capacity": c["capacity"],
-                "order_ids": list(c["held"]), "route": route, "shift": c["shift"]}
+                "order_ids": list(c["held"]), "route": route, "shift": c["shift"],
+                "offline": False}
 
     def summary(self) -> dict:
         done = [o for o in self.orders.values() if o["delivered_at"] is not None]
@@ -126,6 +134,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                    if o["delivered_at"] is not None or self.at > o["promised_by"] + LATE]
         return {"at": self.at, "accepted": len(self.orders), "delivered": len(done),
                 "value": sum(settled),
+                "cancelled": 0,                  # stage 4: a shadow day cancels nothing
                 "restaurant_total": sum(e["restaurant"] for e in self.ledger),
                 "courier_total": sum(e["courier"] for e in self.ledger),
                 "platform_total": sum(e["platform"] for e in self.ledger)}
@@ -196,7 +205,9 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
             c["delivered_count"] += 1
             self.ledger.append({"order_id": oid, "courier_id": courier_id,
                                 "restaurant_id": order["restaurant_id"],
-                                "price": order["price"], **split(order["price"], order["pay"])})
+                                "price": order["price"], **split(order["price"], order["pay"]),
+                                # stage 4: an order from one restaurant
+                                "second_restaurant_id": None, "second_restaurant": 0})
             self.history.append((at, "delivered", oid, courier_id))
 
     def _dispatches(self, at, dispatches):

@@ -18,7 +18,8 @@ def test_split_and_ledger_entry(svc):
     page = expect(svc.ledger(), 200).json()
     assert set(page) == {"entries", "has_more"} and page["has_more"] is False
     want = {"order_id": oid, "courier_id": cid, "restaurant_id": "r1", "price": 9900,
-            **split(9900, R1["location"], drop)}
+            **split(9900, R1["location"], drop),
+            "second_restaurant_id": None, "second_restaurant": 0}     # stage 4: from one restaurant
     assert page["entries"] == [want]
     e = page["entries"][0]
     assert e["restaurant"] + e["courier"] + e["platform"] == 9900
@@ -53,7 +54,8 @@ def test_ledger_in_delivery_order_with_paging(svc):
 def test_summary_matches_ledger(svc):
     s0 = svc.summary()
     assert set(s0) == {"at", "accepted", "delivered", "value", "restaurant_total",
-                       "courier_total", "platform_total"}
+                       "courier_total", "platform_total", "cancelled"}    # stage 4 cancelled
+    assert s0["cancelled"] == 0
     svc.deliver(100, price=8400, dropoff={"x": 110, "y": 110})
     svc.deliver(svc.summary()["at"], restaurant_id="r2", price=5800,
                 dropoff={"x": 300, "y": 320})

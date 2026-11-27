@@ -6,11 +6,14 @@ from conftest import C1, R1, R2, U1, U2, expect, travel
 ORDER_KEYS = {"order_id", "customer_id", "restaurant_id", "dropoff", "price", "status",
               "placed_at", "ready_at", "promised_by", "courier_id", "dispatched_at",
               "picked_up_at", "delivered_at", "scheduled_for",    # stage 3 adds scheduled_for
-              "eta"}                                            # and eta
+              "eta",                                            # and eta;
+              "second_restaurant_id", "second_ready_at",        # stage 4 the second
+              "second_picked_up_at",                            # restaurant's fields
+              "cancelled_at"}                                   # and cancelled_at
 # stage-2 "The courier record" adds capacity, order_ids and route to the stage-1 keys;
-# stage-3 Shifts adds shift.
+# stage-3 Shifts adds shift; stage 4 adds offline.
 COURIER_KEYS = {"courier_id", "status", "location", "order_id", "delivered_count",
-                "capacity", "order_ids", "route", "shift"}
+                "capacity", "order_ids", "route", "shift", "offline"}
 
 
 # -- §6 order record ----------------------------------------------------------
@@ -148,7 +151,7 @@ def test_courier_record_shape(svc):
     c = expect(svc.courier("c1"), 200).json()
     assert c == {"courier_id": "c1", "status": "idle", "location": C1["location"],
                  "order_id": None, "delivered_count": 0, "capacity": 1, "order_ids": [],
-                 "route": [], "shift": None}
+                 "route": [], "shift": None, "offline": False}
 
 
 def test_report_refusal_order(svc):

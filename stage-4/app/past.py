@@ -54,15 +54,17 @@ def order_at(order, as_of: int) -> dict:
     courier_id = then[1] if then is not None else None
     dispatched = then[0] if courier_id is not None else None
     picked = _seen(order.picked_up_at, as_of)
+    second = _seen(order.second_picked_up_at, as_of)
     delivered = _seen(order.delivered_at, as_of)
     cancelled = _seen(order.cancelled_at, as_of)
+    # stage 4: an order from two restaurants is picked up once both pickups were made
+    both = picked is not None and (order.second_restaurant_id is None or second is not None)
     status = CANCELLED if cancelled is not None else DELIVERED if delivered is not None \
-        else PICKED_UP if picked is not None else DISPATCHED if courier_id is not None \
-        else PLACED
+        else PICKED_UP if both else DISPATCHED if courier_id is not None else PLACED
     record = order.public()
     record.update(status=status, courier_id=courier_id, dispatched_at=dispatched,
-                  picked_up_at=picked, delivered_at=delivered, cancelled_at=cancelled,
-                  eta=None)          # stage 3: no estimate in a read of the past
+                  picked_up_at=picked, second_picked_up_at=second, delivered_at=delivered,
+                  cancelled_at=cancelled, eta=None)   # stage 3: no estimate in a read of the past
     return record
 
 
@@ -91,7 +93,7 @@ def summary_at(state, as_of: int) -> dict:
     totals = [0, 0, 0]
     for entry in state.ledger:
         if state.orders[entry["order_id"]].delivered_at <= as_of:
-            totals[0] += entry["restaurant"]
+            totals[0] += entry["restaurant"] + entry.get("second_restaurant", 0)
             totals[1] += entry["courier"]
             totals[2] += entry["platform"]
     return {"at": as_of, "accepted": accepted, "delivered": delivered, "value": value,

@@ -335,3 +335,44 @@ def test_an_export_with_an_inconsistent_cancellation_or_history_is_refused(tmp_p
     other = Service(str(tmp_path / "other"), "greedy")
     assert call(other, "POST", "/_test/import", body=edited(exported, order_id, **changes))[0] \
         == 422
+
+
+# -- with two-restaurant orders (stage 4): "An order with one pickup reported has been picked
+# up for the purposes of a cancellation and of a courier going offline: it cannot be
+# cancelled, and the courier keeps it."
+@pytest.mark.parametrize("first", ["picked_up", "second_picked_up"])
+def test_one_of_two_pickups_reported_keeps_the_order_from_a_cancel_and_with_its_courier(
+        tmp_path, first):
+    from test_s4_two import S, dispatch, place, town  # pylint: disable=import-outside-toplevel
+    svc = town(tmp_path)
+    oid = place(svc, 0)["order_id"]
+    route = [(oid, "pickup"), (oid, S), (oid, "dropoff")] if first == "picked_up" else \
+        [(oid, S), (oid, "pickup"), (oid, "dropoff")]
+    dispatch(svc, oid, 0, route=route)
+    at = 600 if first == "picked_up" else 900          # r1's and r2's ready times
+    assert report(svc, first, oid, at)[0] == 200
+    status, body = cancel(svc, oid, at)
+    assert (status, body["error"]["code"]) == (409, "too_late")
+    status, body = offline(svc, at)
+    assert status == 200, body
+    assert body["courier"]["offline"] is True and body["courier"]["order_ids"] == [oid]
+    assert [s["action"] for s in body["courier"]["route"]] == \
+        [S if first == "picked_up" else "pickup", "dropoff"]
+    after = read(svc, oid)
+    assert (after["status"], after["courier_id"], after["cancelled_at"]) == \
+        ("dispatched", "c1", None)
+
+
+def test_a_two_restaurant_order_with_no_pickup_goes_back_with_all_three_stops(tmp_path):
+    from test_s4_two import dispatch, place, town  # pylint: disable=import-outside-toplevel
+    svc = town(tmp_path)
+    oid = place(svc, 0)["order_id"]
+    dispatch(svc, oid, 0)
+    assert len(svc.state.couriers["c1"].route) == 3
+    status, body = offline(svc, 100)
+    assert status == 200, body
+    assert (body["courier"]["order_ids"], body["courier"]["route"]) == ([], [])
+    after = read(svc, oid)
+    assert (after["status"], after["courier_id"], after["dispatched_at"]) == ("placed", None, None)
+    assert svc.state.orders[oid].assignments == [[0, "c1"], [100, None]]
+    assert cancel(svc, oid, 100)[0] == 200          # placed again, so it may be cancelled

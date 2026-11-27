@@ -16,12 +16,11 @@ from .eta import live_order
 from .errors import (ApiError, conflict, invalid, not_found, require_int,
                      require_list, require_location, require_object, require_str)
 from .model import (CANCELLED, DELIVERED, DISPATCHED, DROPOFF, ORDER_STATUSES, PICKED_UP,
-                    PICKUP, PLACED, Courier, Order, Restaurant, State, blocks, order_value,
-                    split, stop)
+                    PICKUP, PICKUPS, PLACED, SECOND_PICKUP, Courier, Order, Restaurant, State,
+                    blocks, order_value, split_two, stop, stop_place)
 from .store import Store
 from .transfer import canonical, export_document, parse_import
 
-STOP_EVENTS = ("picked_up", "delivered")     # the reports of a stop
 
 
 class Request:  # pylint: disable=too-few-public-methods
@@ -158,7 +157,7 @@ class Service:
             raise conflict("stale_time", f"at {at} is before this courier's previous report "
                                          f"at {courier.reported_at}")
         order = self.state.orders.get(order_id)
-        if event == "picked_up" and order_id in courier.order_ids \
+        if event in PICKUP_EVENTS and order_id in courier.order_ids \
                 and order.dispatched_at is not None and at < order.dispatched_at:
             raise conflict("stale_time", f"at {at} is before the order was dispatched at "
                                          f"{order.dispatched_at}")
@@ -257,10 +256,19 @@ class Service:
     def _place(self, req, caller):
         body = self._json(req)
         require_object(body, "body", ("restaurant_id", "dropoff", "price", "at"),
-                       ("scheduled_for",))
+                       ("scheduled_for", "second_restaurant_id"))
         if not isinstance(body["restaurant_id"], str) \
                 or body["restaurant_id"] not in self.state.restaurants:
             raise invalid("restaurant_id is not a known restaurant")
+        second = None
+        if "second_restaurant_id" in body:
+            # stage 4, Two-restaurant orders: a known restaurant other than restaurant_id
+            other = body["second_restaurant_id"]
+            if not isinstance(other, str) or other not in self.state.restaurants \
+                    or other == body["restaurant_id"]:
+                raise invalid("second_restaurant_id must be a known restaurant other than "
+                              "restaurant_id")
+            second = self.state.restaurants[other]
         dx, dy = require_location(body["dropoff"], "dropoff")
         price = require_int(body["price"], "price", 1000, 100000)
         at = require_int(body["at"], "at", 0)
@@ -279,6 +287,8 @@ class Service:
                           placed_at=at, ready_at=ready, scheduled_for=scheduled,
                           promised_by=ready + self.state.travel(place.x, place.y, dx, dy,
                                                                 ready) + 900)
+            if second is not None:
+                self._second_restaurant(order, place, second)
             self.state.at = at
             if not self.policy.admit(self.state, order):
                 raise conflict("no_capacity", "the service cannot take this order now")
@@ -288,6 +298,17 @@ class Service:
             dispatches, routes = self._decide()
             return 201, {"order": live_order(self.state, order), "dispatches": dispatches, "routes": routes}
         return self._keyed(req, caller, body, work)
+
+    def _second_restaurant(self, order: Order, place: Restaurant, second: Restaurant) -> None:
+        """Stage 4, Two-restaurant orders: the second restaurant's ready time, and the promise
+        from the later of the two ready times, both legs at the rate in force then."""
+        travel = self.state.travel
+        order.second_restaurant_id = second.restaurant_id
+        order.second_ready_at = (order.placed_at + second.prep_seconds
+                                 if order.scheduled_for is None else order.scheduled_for)
+        ready = max(order.ready_at, order.second_ready_at)
+        order.promised_by = (ready + travel(place.x, place.y, second.x, second.y, ready)
+                             + travel(second.x, second.y, order.dx, order.dy, ready) + 900)
 
     def _get_order(self, req, caller):
         order = self.state.orders.get(req.parts[1])
@@ -366,8 +387,8 @@ class Service:
             raise ApiError(403, "forbidden", "a courier reports only for itself")
         courier = self.state.couriers[courier_id]
         body = self._json(req)
-        if not isinstance(body, dict) or body.get("event") not in STOP_EVENTS + ("offline",):
-            raise invalid("event must be picked_up, delivered or offline")
+        if not isinstance(body, dict) or body.get("event") not in (*EVENT_ACTIONS, "offline"):
+            raise invalid("event must be picked_up, second_picked_up, delivered or offline")
         if body["event"] == "offline":
             require_object(body, "body", ("event", "at"))     # an order_id is refused
             return self._offline(req, caller, courier, require_int(body["at"], "at", 0), body)
@@ -381,11 +402,11 @@ class Service:
             order_id = body["order_id"]
             if order_id not in courier.order_ids:
                 raise conflict("wrong_order", "this courier does not hold that order")
-            action = PICKUP if body["event"] == "picked_up" else DROPOFF
+            action = EVENT_ACTIONS[body["event"]]
             if courier.route[0] != stop(order_id, action):
                 raise conflict("wrong_state", "that is not the first stop of the route")
             order = self.state.orders[order_id]
-            if action == PICKUP and at < order.ready_at:
+            if action in PICKUPS and at < stop_place(self.state, order, action)[2]:
                 raise conflict("not_ready", "the order is not ready yet")
             # stage 3, Late reports: the stop takes effect at the report's own `at`, but the
             # highest accepted `at` never goes down; dispatches below are made at it.
@@ -396,9 +417,13 @@ class Service:
             courier.route.pop(0)
             courier.on_way, courier.left_at = False, None   # it has not left yet
             if action == PICKUP:
-                order.status, order.picked_up_at = PICKED_UP, at
+                order.picked_up_at = at
+            elif action == SECOND_PICKUP:
+                order.second_picked_up_at = at
             else:
                 self._deliver(courier, order, at)
+            if action in PICKUPS and order.both_picked_up():
+                order.status = PICKED_UP    # stage 4: once both pickups are reported
             self._touched_orders[order.order_id] = order
             self._touched_couriers[courier.courier_id] = courier
             dispatches, routes = self._decide()
@@ -443,13 +468,9 @@ class Service:
     def _travel(self, courier: Courier, order: Order, action: str) -> None:
         """The leg to the stop just reached: the orders on board when the courier left
         share its pay, and the courier is now at the stop (stage 2, Shared travel)."""
-        if action == PICKUP:
-            place = self.state.restaurants[order.restaurant_id]
-            x, y = place.x, place.y
-        else:
-            x, y = order.dx, order.dy
+        x, y, _ = stop_place(self.state, order, action)
         aboard = [self.state.orders[i] for i in courier.order_ids
-                  if self.state.orders[i].status == PICKED_UP]
+                  if self.state.orders[i].aboard()]
         if aboard:
             share = 10 * blocks(courier.x, courier.y, x, y) // len(aboard)
             for held in aboard:
@@ -461,10 +482,14 @@ class Service:
         order.status, order.delivered_at = DELIVERED, at
         courier.order_ids.remove(order.order_id)
         courier.delivered_count += 1
-        restaurant, pay, platform = split(order.price, order.pay)
+        restaurant, second, pay, platform = split_two(order.price, order.pay)
+        if order.second_restaurant_id is None:
+            restaurant, second = restaurant + second, 0
         entry = {"order_id": order.order_id, "courier_id": courier.courier_id,
                  "restaurant_id": order.restaurant_id, "price": order.price,
-                 "restaurant": restaurant, "courier": pay, "platform": platform}
+                 "restaurant": restaurant, "courier": pay, "platform": platform,
+                 "second_restaurant_id": order.second_restaurant_id,
+                 "second_restaurant": second}
         self.state.add_ledger(entry)
         self._new_ledger.append(entry)
 
@@ -541,7 +566,8 @@ class Service:
         order.status, order.courier_id, order.dispatched_at = DISPATCHED, courier.courier_id, at
         order.assignments.append([at, courier.courier_id])
         courier.order_ids.append(order.order_id)
-        courier.route += [stop(order.order_id, PICKUP), stop(order.order_id, DROPOFF)]
+        courier.route += [stop(order.order_id, action)
+                          for action in (*order.pickups(), DROPOFF)]
         del self.state.waiting[order.order_id]
         made.append({"courier_id": courier.courier_id, "order_id": order.order_id})
         self._touched_orders[order.order_id] = order
@@ -559,12 +585,13 @@ class Service:
             need.append((item["order_id"], item["action"]))
         if sorted(need) != sorted((s["order_id"], s["action"]) for s in route):
             return
-        seen = set()
+        pending = set(need)
         for item in route:
-            if item["action"] == PICKUP:
-                seen.add(item["order_id"])
-            elif (item["order_id"], PICKUP) in need and item["order_id"] not in seen:
-                return          # a dropoff before its pickup
+            here = (item["order_id"], item["action"])
+            pending.discard(here)
+            if item["action"] == DROPOFF and any(
+                    (item["order_id"], kind) in pending for kind in PICKUPS):
+                return          # a dropoff before a pickup of its order
         if courier.on_way and route[:1] != courier.route[:1]:
             return
         if route != courier.route:
@@ -592,13 +619,18 @@ class Service:
                 value += order_value(order.price, order.promised_by, None)
         totals = [0, 0, 0]
         for entry in state.ledger:
-            totals[0] += entry["restaurant"]
+            totals[0] += entry["restaurant"] + entry.get("second_restaurant", 0)
             totals[1] += entry["courier"]
             totals[2] += entry["platform"]
         return 200, {"at": state.at, "accepted": len(state.orders),
                      "delivered": len(state.ledger), "value": value,
                      "restaurant_total": totals[0], "courier_total": totals[1],
                      "platform_total": totals[2], "cancelled": cancelled}
+
+
+# The stop each report event makes (stage 2; stage 4 adds `second_picked_up`).
+EVENT_ACTIONS = {"picked_up": PICKUP, "second_picked_up": SECOND_PICKUP, "delivered": DROPOFF}
+PICKUP_EVENTS = ("picked_up", "second_picked_up")
 
 
 def _parse_traffic(value) -> list:
