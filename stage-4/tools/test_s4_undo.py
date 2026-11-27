@@ -274,6 +274,38 @@ def test_every_order_dispatched_since_the_report_goes_back_and_the_policy_hears_
     assert list(svc.state.waiting) == [O2, O3]
 
 
+def test_nothing_between_the_mistake_and_its_undo_moves_the_place_it_puts_back(tmp_path):
+    """Only an `offline` report (which clears `last_report`) or the undo itself takes an order
+    from a courier: a held order cannot be cancelled, and orders dispatched since the report
+    come after its place in `order_ids`. So the delivered order goes back to its own place,
+    and an export in between is still accepted."""
+    twin = town(tmp_path, "twin")
+    svc = town(tmp_path)
+    for day in (svc, twin):
+        dispatched(day, 0, O1, O2)
+        pickups_first(day, 10, O1, O2)
+        ok(report(day, "picked_up", O1, 700))
+        ok(report(day, "picked_up", O2, 700))
+        place(day, 900)                                       # o3, still waiting
+    ok(report(svc, "delivered", O1, 1000))                    # sent by mistake
+    svc.policy.next = [([("c1", O3)], {})]
+    tick(svc, 1010)                                           # o3 dispatched since
+    assert svc.state.couriers["c1"].order_ids == [O2, O3]
+    for day in (svc, twin):
+        refused(call(day, "POST", f"/orders/{O2}/cancel", "cu1", {"at": 1020}), 409, "too_late")
+    refused(call(svc, "POST", f"/orders/{O3}/cancel", "cu1", {"at": 1020}), 409, "too_late")
+    exported = read(svc, "/_test/export")
+    other = Service(str(tmp_path / "other"), "greedy")
+    other.policy = svc.policy
+    assert call(other, "POST", "/_test/import", body=exported)[0] == 204
+    for day in (svc, other):
+        body = ok(undo(day, O1, 1030))
+        assert body["courier"]["order_ids"] == [O1, O2]       # o1 in its place, o3 released
+    tick(twin, 1030)
+    assert other.state.to_dict() == svc.state.to_dict()
+    assert records(svc, released=(O3,)) == records(twin, released=(O3,))
+
+
 def test_a_new_route_must_start_with_the_stop_taken_back(tmp_path):
     """E7: after an undo the route must start with the stop taken back."""
     svc = town(tmp_path)
