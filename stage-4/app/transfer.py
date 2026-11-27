@@ -25,6 +25,9 @@ STAGE_2_COURIER_FIELDS = ("courier_id", "token", "x", "y", "capacity", "order_id
                           "on_way", "left_at", "delivered_count")
 STAGE_3_COURIER_FIELDS = STAGE_2_COURIER_FIELDS + ("shift", "reported_at")
 COURIER_FIELDS = STAGE_3_COURIER_FIELDS + ("offline", "last_report")
+# stage 4: what a courier's last stop report changed (service.py `_report`, `_undo`)
+LAST_REPORT_FIELDS = ("order_id", "event", "at", "x", "y", "count", "index", "dispatched",
+                      "pays")
 STAGE_2_ORDER_FIELDS = ("order_id", "customer_id", "restaurant_id", "dx", "dy", "price",
                         "placed_at", "ready_at", "promised_by", "status", "courier_id",
                         "dispatched_at", "picked_up_at", "delivered_at", "pay")
@@ -202,6 +205,41 @@ def _assignments(value) -> list:
     return history
 
 
+def _last_report(taken, cid: str, courier: dict, orders: dict) -> None:
+    """Stage 4: a courier's `last_report` must be one an undo can put back exactly: its
+    order is the courier's and has that stop made, the orders dispatched since are held with
+    nothing picked up, and the pay it added is still in the orders."""
+    if taken is None:
+        return
+    _exact(taken, LAST_REPORT_FIELDS, "last_report")
+    ids = courier["order_ids"]
+    order = orders.get(taken["order_id"])
+    made = {"picked_up": "picked_up_at", "second_picked_up": "second_picked_up_at",
+            "delivered": "delivered_at"}.get(taken["event"])
+    if order is None or made is None or order["courier_id"] != cid or order[made] is None:
+        _fail("last_report order")
+    _int(taken["at"], "last_report at")
+    _int(taken["x"], "last_report x", 0, 399)
+    _int(taken["y"], "last_report y", 0, 399)
+    delivered = taken["event"] == "delivered"
+    if (taken["order_id"] in ids) == delivered \
+            or _int(taken["count"], "last_report count") != \
+            courier["delivered_count"] - delivered \
+            or _int(taken["index"], "last_report index") > len(ids) - (not delivered) \
+            or (not delivered and ids[taken["index"]] != taken["order_id"]):
+        _fail("last_report order")
+    since = require_list(taken["dispatched"], "last_report dispatched")
+    if len(set(since)) != len(since) or any(
+            i not in ids or orders[i]["picked_up_at"] is not None
+            or orders[i]["second_picked_up_at"] is not None for i in since):
+        _fail("last_report dispatched")
+    pays = taken["pays"]
+    if not isinstance(pays, dict) or any(
+            i not in orders or orders[i]["courier_id"] != cid
+            or _int(share, "last_report pay") > orders[i]["pay"] for i, share in pays.items()):
+        _fail("last_report pays")
+
+
 def _traffic(value) -> list:
     """The traffic table: at least one [from, seconds_per_block], the first `from` 0, `from`
     rising strictly, `seconds_per_block` from 5 to 120 (stage 3, Traffic)."""
@@ -373,6 +411,7 @@ def parse_import(doc) -> tuple[State, dict]:
                 route.index((oid, action)) > route.index((oid, DROPOFF))
                 for oid, action in route if action in PICKUPS):
             _fail("courier route")
+        _last_report(item["last_report"], cid, item, orders)
     seen = set()
     for entry in require_list(raw["ledger"], "state.ledger"):
         _exact(entry, LEDGER_FIELDS, "ledger entry")

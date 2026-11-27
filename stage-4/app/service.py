@@ -50,6 +50,7 @@ class Service:
         self._touched_orders: dict = {}
         self._touched_couriers: dict = {}
         self._new_ledger: list = []
+        self._gone_ledger: list = []     # stage 4: order ids whose ledger entry an undo removed
 
     # ======================================================================
     def handle(self, req: Request) -> tuple[int, dict | None]:
@@ -169,6 +170,7 @@ class Service:
         if repeat is not None:
             return repeat
         self._touched_orders, self._touched_couriers, self._new_ledger = {}, {}, []
+        self._gone_ledger = []
         self._routes_before = {}
         before = self.state.at
         try:
@@ -184,7 +186,7 @@ class Service:
                 at=self.state.at, next_order=self.state.next_order,
                 orders=[asdict(o) for o in self._touched_orders.values()],
                 couriers=[asdict(c) for c in self._touched_couriers.values()],
-                ledger=self._new_ledger)
+                ledger=self._new_ledger, unledger=self._gone_ledger)
         else:
             self.state.at = before
         self.store.commit(record)
@@ -387,8 +389,9 @@ class Service:
             raise ApiError(403, "forbidden", "a courier reports only for itself")
         courier = self.state.couriers[courier_id]
         body = self._json(req)
-        if not isinstance(body, dict) or body.get("event") not in (*EVENT_ACTIONS, "offline"):
-            raise invalid("event must be picked_up, second_picked_up, delivered or offline")
+        if not isinstance(body, dict) \
+                or body.get("event") not in (*EVENT_ACTIONS, "offline", "undo"):
+            raise invalid("event must be picked_up, second_picked_up, delivered, offline or undo")
         if body["event"] == "offline":
             require_object(body, "body", ("event", "at"))     # an order_id is refused
             return self._offline(req, caller, courier, require_int(body["at"], "at", 0), body)
@@ -396,6 +399,8 @@ class Service:
         if not isinstance(body["order_id"], str):
             raise invalid("order_id must be a string")
         at = require_int(body["at"], "at", 0)
+        if body["event"] == "undo":
+            return self._undo(req, caller, courier, at, body)
 
         def work():
             self._stale_report(courier, body["event"], body["order_id"], at)
@@ -413,7 +418,13 @@ class Service:
             self.state.at = max(self.state.at, at)
             courier.reported_at = at
             self._routes_before[courier.courier_id] = list(courier.route)
-            self._travel(courier, order, action)
+            # stage 4, Undoing a report: what this report changes, so an undo can put it back
+            # (`dispatched` grows with every dispatch to the courier until its next report)
+            courier.last_report = {
+                "order_id": order_id, "event": body["event"], "at": at,
+                "x": courier.x, "y": courier.y, "count": courier.delivered_count,
+                "index": courier.order_ids.index(order_id), "dispatched": [], "pays": {}}
+            courier.last_report["pays"] = self._travel(courier, order, action)
             courier.route.pop(0)
             courier.on_way, courier.left_at = False, None   # it has not left yet
             if action == PICKUP:
@@ -453,6 +464,50 @@ class Service:
                          "routes": routes}
         return self._keyed(req, caller, body, work)
 
+    def _undo(self, req, caller, courier: Courier, at: int, body):  # pylint: disable=too-many-arguments
+        """Stage 4, Undoing a report: put back what the courier's last stop report changed.
+        The stop is first in its route again and the courier sets out for it now, from where
+        it was before that report; the orders dispatched to it since go back to `placed`."""
+        def work():
+            self._stale(at)                     # never late
+            taken = courier.last_report
+            if taken is None:
+                raise conflict("wrong_state", "the courier's last report is not a stop report")
+            if body["order_id"] != taken["order_id"]:
+                raise conflict("wrong_order", "the courier's last report is for another order")
+            self.state.at = at
+            self._changing(courier)
+            order, action = self.state.orders[taken["order_id"]], EVENT_ACTIONS[taken["event"]]
+            released = [self.state.orders[i] for i in taken["dispatched"]
+                        if i in courier.order_ids and self.state.orders[i].picked_nothing_up()]
+            for other in released:
+                self._unassign(courier, other)
+            for held_id, share in taken["pays"].items():
+                held = self.state.orders[held_id]
+                held.pay -= share
+                self._touched_orders[held_id] = held
+            if action == PICKUP:
+                order.picked_up_at = None
+            elif action == SECOND_PICKUP:
+                order.second_picked_up_at = None
+            else:   # held again, in its place; its ledger entry and the count go back
+                order.delivered_at = None
+                courier.order_ids.insert(taken["index"], order.order_id)
+                courier.delivered_count = taken["count"]
+                self.state.remove_ledger(order.order_id)
+                self._gone_ledger.append(order.order_id)
+            order.status = PICKED_UP if order.both_picked_up() else DISPATCHED
+            courier.x, courier.y = taken["x"], taken["y"]
+            courier.route = [stop(order.order_id, action)] + courier.route
+            courier.on_way, courier.left_at = True, at      # it sets out for the stop again
+            courier.last_report, courier.reported_at = None, at
+            self._touched_orders[order.order_id] = order
+            self._release(courier.courier_id, [o.order_id for o in released])
+            dispatches, routes = self._decide()
+            return 200, {"courier": courier.public(), "dispatches": dispatches,
+                         "routes": routes}
+        return self._keyed(req, caller, body, work)
+
     def _unassign(self, courier: Courier, order: Order) -> None:
         """Stage 4: give an order its courier has picked nothing up for back to `placed`:
         `courier_id` and `dispatched_at` null again, its stops out of the route, waiting to
@@ -465,18 +520,22 @@ class Service:
         self.state.requeue(order.order_id)
         self._touched_orders[order.order_id] = order
 
-    def _travel(self, courier: Courier, order: Order, action: str) -> None:
+    def _travel(self, courier: Courier, order: Order, action: str) -> dict:
         """The leg to the stop just reached: the orders on board when the courier left
-        share its pay, and the courier is now at the stop (stage 2, Shared travel)."""
+        share its pay, and the courier is now at the stop (stage 2, Shared travel). Returns
+        the pay added to each order."""
         x, y, _ = stop_place(self.state, order, action)
         aboard = [self.state.orders[i] for i in courier.order_ids
                   if self.state.orders[i].aboard()]
+        added = {}
         if aboard:
             share = 10 * blocks(courier.x, courier.y, x, y) // len(aboard)
             for held in aboard:
                 held.pay += share
+                added[held.order_id] = share
                 self._touched_orders[held.order_id] = held
         courier.x, courier.y = x, y
+        return added
 
     def _deliver(self, courier: Courier, order: Order, at: int) -> None:
         order.status, order.delivered_at = DELIVERED, at
@@ -566,6 +625,8 @@ class Service:
         order.status, order.courier_id, order.dispatched_at = DISPATCHED, courier.courier_id, at
         order.assignments.append([at, courier.courier_id])
         courier.order_ids.append(order.order_id)
+        if courier.last_report is not None:     # stage 4: an undo of that report releases it
+            courier.last_report["dispatched"].append(order.order_id)
         courier.route += [stop(order.order_id, action)
                           for action in (*order.pickups(), DROPOFF)]
         del self.state.waiting[order.order_id]
