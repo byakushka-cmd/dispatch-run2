@@ -193,5 +193,8 @@ previous report is its latest pickup or delivery.
 - Dispatches, the policy's and the safety net's, go only to couriers on shift at `state.at`,
   the highest accepted `at`, which is when they are made. A courier keeps what it holds after
   its shift ends.
-- Recorded reading: a late report's response comes after the service's time has moved on, so
-  a courier on shift when it made the stop but off shift at `state.at` gets nothing new.
+- Recorded reading: "a dispatch names a courier who is on shift at the request's `at`" is
+  read with "dispatches in its response are made at the highest accepted `at`": for a late
+  report the shift is checked at `state.at`. A courier on shift when it made the stop but off
+  shift at `state.at` gets nothing new, and one on shift at `state.at` can be given an order
+  in that response. The invariant-4 check of the shipped world uses the same time.

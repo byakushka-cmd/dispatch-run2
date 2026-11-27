@@ -229,6 +229,24 @@ def test_the_shift_counts_at_the_highest_accepted_at(tmp_path):
     assert svc.state.orders["o000002"].status == "placed"
 
 
+def test_the_net_takes_a_courier_on_shift_at_the_highest_at_not_the_reports(tmp_path):
+    """The converse edge: an idle courier whose shift has started by the highest accepted at
+    (3000) but not by the late report's at (700) is on shift for that report's response.
+    Requests cannot reach this state (the request that raised the time would have run the
+    net already), so the test sets c1's shift directly; it tells `state.at` from the
+    request's `at`."""
+    svc = make(tmp_path, couriers=shifted(c1={"start": 5000, "end": 9000}))
+    svc.policy.next = [([("c2", "o000001")], {})]
+    place(svc, 0)
+    place(svc, 600)             # o2: promised by 2300
+    assert tick(svc, 3000)["dispatches"] == []           # c1 is off shift, c2 holds o1
+    svc.state.couriers["c1"].shift = {"start": 2500, "end": 9000}
+    status, body = report(svc, "picked_up", "o000001", 700, courier="c2")
+    assert status == 200 and body["dispatches"] == [
+        {"courier_id": "c1", "order_id": "o000002"}]
+    assert svc.state.orders["o000002"].dispatched_at == 3000
+
+
 # -- Scheduled orders -------------------------------------------------------------------------
 def test_a_scheduled_order_is_ready_when_scheduled(tmp_path):
     svc = make(tmp_path, traffic=[{"from": 0, "seconds_per_block": 20},
