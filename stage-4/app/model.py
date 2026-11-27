@@ -14,8 +14,8 @@ LATE = 1800        # lateness beyond which a delivery is worth -price/2
 
 IDLE, TO_PICKUP, TO_DROPOFF = "idle", "to_pickup", "to_dropoff"
 PLACED, DISPATCHED, PICKED_UP, DELIVERED = "placed", "dispatched", "picked_up", "delivered"
-CANCELLED = "cancelled"                 # stage 4, Cancellations
-ORDER_STATUSES = (PLACED, DISPATCHED, PICKED_UP, DELIVERED)
+CANCELLED = "cancelled"                 # stage 4, Cancellations: a fifth order status
+ORDER_STATUSES = (PLACED, DISPATCHED, PICKED_UP, DELIVERED, CANCELLED)
 COURIER_STATUSES = (IDLE, TO_PICKUP, TO_DROPOFF)
 
 
@@ -126,13 +126,15 @@ class Courier:  # pylint: disable=too-many-instance-attributes
         return len(self.order_ids) < self.capacity
 
     def public(self) -> dict:
-        """The courier record (stage 2, The courier record; stage 3 adds `shift`)."""
+        """The courier record (stage 2, The courier record; stage 3 adds `shift`, stage 4
+        `offline`)."""
         return {"courier_id": self.courier_id, "status": self.status,
                 "location": {"x": self.x, "y": self.y}, "order_id": self.order_id,
                 "delivered_count": self.delivered_count, "capacity": self.capacity,
                 "order_ids": list(self.order_ids),
                 "route": [dict(s) for s in self.route],
-                "shift": dict(self.shift) if self.shift is not None else None}
+                "shift": dict(self.shift) if self.shift is not None else None,
+                "offline": self.offline}
 
 
 @dataclass
@@ -162,14 +164,19 @@ class Order:  # pylint: disable=too-many-instance-attributes
     assignments: list = field(default_factory=list)
 
     def public(self) -> dict:
-        """The order object of §6 (stage 3 adds `scheduled_for`)."""
+        """The order object of §6 (stage 3 adds `scheduled_for`, stage 4 `cancelled_at`)."""
         return {"order_id": self.order_id, "customer_id": self.customer_id,
                 "restaurant_id": self.restaurant_id, "dropoff": {"x": self.dx, "y": self.dy},
                 "price": self.price, "status": self.status, "placed_at": self.placed_at,
                 "ready_at": self.ready_at, "promised_by": self.promised_by,
                 "courier_id": self.courier_id, "dispatched_at": self.dispatched_at,
                 "picked_up_at": self.picked_up_at, "delivered_at": self.delivered_at,
-                "scheduled_for": self.scheduled_for}
+                "scheduled_for": self.scheduled_for, "cancelled_at": self.cancelled_at}
+
+    def picked_nothing_up(self) -> bool:
+        """Stage 4: neither pickup has been reported, so a courier going offline gives the
+        order back (an order with one of two pickups reported counts as picked up)."""
+        return self.picked_up_at is None and self.second_picked_up_at is None
 
 
 @dataclass
@@ -217,6 +224,13 @@ class State:  # pylint: disable=too-many-instance-attributes
         if order.status == PLACED:
             self.waiting[order.order_id] = None
 
+    def requeue(self, order_id: str) -> None:
+        """Put an order that went back to `placed` (stage 4) into `waiting` at its place in
+        acceptance order, the order `waiting` has after a restart too."""
+        if order_id not in self.waiting:
+            self.waiting[order_id] = None
+            self.waiting = dict.fromkeys(sorted(self.waiting, key=self.order_index.__getitem__))
+
     def add_ledger(self, entry: dict) -> None:
         """Append a ledger entry."""
         self.ledger_index[entry["order_id"]] = len(self.ledger)
@@ -234,6 +248,10 @@ class State:  # pylint: disable=too-many-instance-attributes
     def idle_couriers(self) -> list:
         """Idle couriers (holding no order), by courier_id."""
         return [c for _, c in sorted(self.couriers.items()) if not c.order_ids]
+
+    def available(self, courier) -> bool:
+        """A courier a dispatch may name: on shift (stage 3) and not offline (stage 4)."""
+        return courier.on_shift(self.at) and not courier.offline
 
     # -- JSON form ------------------------------------------------------------
     def to_dict(self) -> dict:

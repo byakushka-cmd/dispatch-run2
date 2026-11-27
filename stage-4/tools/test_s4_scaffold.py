@@ -58,21 +58,21 @@ def test_a_dispatch_is_recorded_in_the_order_history_and_survives_an_export(tmp_
     other = Service(str(tmp_path / "other"), "greedy")
     assert call(other, "POST", "/_test/import", body=exported)[0] == 204
     assert call(other, "GET", "/_test/export")[1] == exported
-    # The order object and the courier record are still stage 3's.
+    # The order object gains `cancelled_at` and the courier record `offline` (stage 4); the
+    # dispatch history stays internal.
     public = call(svc, "GET", "/orders/o000001", "cu1")[1]
-    assert not set(NEW_ORDER) & set(public)
-    record = call(svc, "GET", "/couriers/c1", "k1")[1]
-    assert "offline" not in record
+    assert public["cancelled_at"] is None and "assignments" not in public
+    assert call(svc, "GET", "/couriers/c1", "k1")[1]["offline"] is False
 
 
 def strip(doc):
-    """`doc` as the stage-3 service would have exported it: no stage-4 field."""
+    """`doc` as the stage-3 service would have exported it: version 3, no stage-4 field."""
     state = dict(doc["state"])
     state["orders"] = [{k: v for k, v in o.items() if k not in NEW_ORDER}
                        for o in state["orders"]]
     state["couriers"] = [{k: v for k, v in c.items() if k not in NEW_COURIER}
                          for c in state["couriers"]]
-    return {**doc, "state": state, "checksum": checksum(state, doc["responses"])}
+    return {**doc, "version": 3, "state": state, "checksum": checksum(state, doc["responses"])}
 
 
 def test_a_stage_3_document_imports_with_the_stage_4_fields_defaulted(tmp_path):

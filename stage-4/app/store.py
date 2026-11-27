@@ -104,7 +104,7 @@ def apply_record(state: State, responses: dict, record: dict) -> None:
         else:
             state.orders[order.order_id] = order
         if order.status == PLACED:
-            state.waiting[order.order_id] = None
+            state.requeue(order.order_id)
         else:
             state.waiting.pop(order.order_id, None)
     for raw in record.get("couriers", ()):
