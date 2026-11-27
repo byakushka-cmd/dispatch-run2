@@ -138,7 +138,7 @@ class Policy:
         self._store(state, queues)
         return True
 
-    def decide(self, state) -> list:
+    def decide(self, state) -> tuple[list, dict]:
         queues = self._queues(state)
         self._replan(state, queues)
         dispatches = []
@@ -153,7 +153,7 @@ class Policy:
                 continue        # still free to take something sooner, at no cost
             dispatches.append((courier_id, queue.pop(0)))
         self._store(state, queues)
-        return dispatches
+        return dispatches, {}
 
     @staticmethod
     def _replan(state, queues) -> None:

@@ -14,9 +14,9 @@ from dataclasses import asdict
 from . import console, past, policies
 from .errors import (ApiError, conflict, invalid, not_found, require_int,
                      require_list, require_location, require_object, require_str)
-from .model import (DELIVERED, DISPATCHED, IDLE, ORDER_STATUSES, PICKED_UP,
-                    TO_DROPOFF, TO_PICKUP, Courier, Order, Restaurant, State, blocks,
-                    order_value, split, travel)
+from .model import (DELIVERED, DISPATCHED, DROPOFF, ORDER_STATUSES, PICKED_UP, PICKUP,
+                    Courier, Order, Restaurant, State, blocks, order_value, split, stop,
+                    travel)
 from .store import Store
 from .transfer import canonical, export_document, parse_import
 
@@ -93,6 +93,7 @@ class Service:
             ("POST", "ticks"): (self._tick, {"ops"}),
             ("GET", "ledger"): (self._ledger, {"ops"}),
             ("GET", "summary"): (self._summary, {"ops"}),
+            ("GET", "couriers"): (self._list_couriers, {"ops"}),
         }
         if len(parts) == 1:
             return table.get((method, parts[0]))
@@ -149,6 +150,7 @@ class Service:
         if repeat is not None:
             return repeat
         self._touched_orders, self._touched_couriers, self._new_ledger = {}, {}, []
+        self._routes_before = {}
         before = self.state.at
         try:
             status, response = work()
@@ -196,14 +198,15 @@ class Service:
             state.restaurants[rid] = Restaurant(rid, x, y, prep)
         for i, raw in enumerate(require_list(body["couriers"], "couriers")):
             where = f"couriers[{i}]"
-            require_object(raw, where, ("courier_id", "location", "token"))
+            require_object(raw, where, ("courier_id", "location", "token"), ("capacity",))
             cid = require_str(raw["courier_id"], f"{where}.courier_id")
             x, y = require_location(raw["location"], f"{where}.location")
             token = require_str(raw["token"], f"{where}.token")
+            capacity = require_int(raw.get("capacity", 1), f"{where}.capacity", 1, 4)
             if cid in state.couriers or token in tokens:
                 raise invalid(f"{where} repeats an id or a token")
             tokens.add(token)
-            state.couriers[cid] = Courier(cid, token, x, y)
+            state.couriers[cid] = Courier(cid, token, x, y, capacity=capacity)
         for i, raw in enumerate(require_list(body["customers"], "customers")):
             where = f"customers[{i}]"
             require_object(raw, where, ("customer_id", "token"))
@@ -250,8 +253,8 @@ class Service:
             self.state.next_order += 1
             self.state.add_order(order)
             self._touched_orders[order.order_id] = order
-            dispatches = self._decide()
-            return 201, {"order": order.public(), "dispatches": dispatches}
+            dispatches, routes = self._decide()
+            return 201, {"order": order.public(), "dispatches": dispatches, "routes": routes}
         return self._keyed(req, caller, body, work)
 
     def _get_order(self, req, caller):
@@ -298,6 +301,9 @@ class Service:
             raise not_found("no such courier")
         return 200, courier.public()
 
+    def _list_couriers(self, _req, _caller):
+        return 200, {"couriers": [c.public() for _, c in sorted(self.state.couriers.items())]}
+
     def _report(self, req, caller):
         courier_id = req.parts[1]
         if caller[1] != courier_id:
@@ -313,37 +319,53 @@ class Service:
 
         def work():
             self._stale(at)
-            if courier.order_id is None or courier.order_id != body["order_id"]:
-                raise conflict("wrong_order", "that is not this courier's current order")
-            order = self.state.orders[courier.order_id]
-            if body["event"] == "picked_up":
-                if courier.status != TO_PICKUP:
-                    raise conflict("wrong_state", "the courier is not on its way to pick up")
-                if at < order.ready_at:
-                    raise conflict("not_ready", "the order is not ready yet")
-                self.state.at = at
-                place = self.state.restaurants[order.restaurant_id]
+            order_id = body["order_id"]
+            if order_id not in courier.order_ids:
+                raise conflict("wrong_order", "this courier does not hold that order")
+            action = PICKUP if body["event"] == "picked_up" else DROPOFF
+            if courier.route[0] != stop(order_id, action):
+                raise conflict("wrong_state", "that is not the first stop of the route")
+            order = self.state.orders[order_id]
+            if action == PICKUP and at < order.ready_at:
+                raise conflict("not_ready", "the order is not ready yet")
+            self.state.at = at
+            self._routes_before[courier.courier_id] = list(courier.route)
+            self._travel(courier, order, action)
+            courier.route.pop(0)
+            courier.on_way, courier.left_at = False, None   # it has not left yet
+            if action == PICKUP:
                 order.status, order.picked_up_at = PICKED_UP, at
-                courier.status, courier.x, courier.y = TO_DROPOFF, place.x, place.y
             else:
-                if courier.status != TO_DROPOFF:
-                    raise conflict("wrong_state", "the courier is not carrying this order")
-                self.state.at = at
                 self._deliver(courier, order, at)
             self._touched_orders[order.order_id] = order
             self._touched_couriers[courier.courier_id] = courier
-            dispatches = self._decide()
-            return 200, {"courier": courier.public(), "dispatches": dispatches}
+            dispatches, routes = self._decide()
+            return 200, {"courier": courier.public(), "dispatches": dispatches,
+                         "routes": routes}
         return self._keyed(req, caller, body, work)
+
+    def _travel(self, courier: Courier, order: Order, action: str) -> None:
+        """The leg to the stop just reached: the orders on board when the courier left
+        share its pay, and the courier is now at the stop (stage 2, Shared travel)."""
+        if action == PICKUP:
+            place = self.state.restaurants[order.restaurant_id]
+            x, y = place.x, place.y
+        else:
+            x, y = order.dx, order.dy
+        aboard = [self.state.orders[i] for i in courier.order_ids
+                  if self.state.orders[i].status == PICKED_UP]
+        if aboard:
+            share = 10 * blocks(courier.x, courier.y, x, y) // len(aboard)
+            for held in aboard:
+                held.pay += share
+                self._touched_orders[held.order_id] = held
+        courier.x, courier.y = x, y
 
     def _deliver(self, courier: Courier, order: Order, at: int) -> None:
         order.status, order.delivered_at = DELIVERED, at
-        courier.status, courier.order_id = IDLE, None
-        courier.x, courier.y = order.dx, order.dy
+        courier.order_ids.remove(order.order_id)
         courier.delivered_count += 1
-        place = self.state.restaurants[order.restaurant_id]
-        restaurant, pay, platform = split(order.price, blocks(place.x, place.y,
-                                                              order.dx, order.dy))
+        restaurant, pay, platform = split(order.price, order.pay)
         entry = {"order_id": order.order_id, "courier_id": courier.courier_id,
                  "restaurant_id": order.restaurant_id, "price": order.price,
                  "restaurant": restaurant, "courier": pay, "platform": platform}
@@ -360,41 +382,88 @@ class Service:
         def work():
             self._stale(at)
             self.state.at = at
-            return 200, {"dispatches": self._decide()}
+            dispatches, routes = self._decide()
+            return 200, {"dispatches": dispatches, "routes": routes}
         return self._keyed(req, caller, body, work)
 
-    def _decide(self) -> list:
-        """Ask the policy for dispatches, apply them, then make sure no courier is left idle
-        while an accepted order is undispatched past its promised_by (§1.4)."""
-        state, made, used = self.state, [], set()
-        for courier_id, order_id in self.policy.decide(state):
+    def _decide(self) -> tuple[list, list]:
+        """Ask the policy for dispatches and routes and apply those the rules allow, make
+        sure no courier is left idle while an accepted order is undispatched past its
+        promised_by (§1.4), then answer `(dispatches, routes)`: every courier whose route
+        this request changed, in courier_id order."""
+        state, made = self.state, []
+        decided = self.policy.decide(state)
+        planned, proposed = (decided, {}) if isinstance(decided, list) else decided
+        for courier_id, order_id in planned:
             courier, order = state.couriers.get(courier_id), state.orders.get(order_id)
-            if courier is None or order is None or courier.status != IDLE \
-                    or order_id not in state.waiting or courier_id in used:
+            if courier is None or order is None or not courier.has_room() \
+                    or order_id not in state.waiting:
                 continue        # never act on a dispatch the rules forbid
-            self._dispatch(courier, order, made, used)
+            self._dispatch(courier, order, made)
+        for courier_id, stops in sorted(proposed.items()):
+            courier = state.couriers.get(courier_id)
+            if courier is not None:
+                self._reroute(courier, stops)
         overdue = sorted((state.orders[i] for i in state.waiting
                           if state.orders[i].promised_by < state.at),
                          key=lambda o: (o.promised_by, o.order_id))
         for order in overdue:
-            idle = [c for c in state.idle_couriers() if c.courier_id not in used]
+            idle = state.idle_couriers()
             if not idle:
                 break
             place = state.restaurants[order.restaurant_id]
             nearest = min(idle, key=lambda c: (travel(c.x, c.y, place.x, place.y),
                                                c.courier_id))
-            self._dispatch(nearest, order, made, used)
-        return made
+            self._dispatch(nearest, order, made)
+        routes = []
+        for courier_id, before in sorted(self._routes_before.items()):
+            courier = state.couriers[courier_id]
+            if courier.route and not courier.on_way:
+                courier.on_way, courier.left_at = True, state.at   # it leaves now
+            if courier.route != before:
+                routes.append({"courier_id": courier_id,
+                               "stops": [dict(s) for s in courier.route]})
+        return made, routes
 
-    def _dispatch(self, courier: Courier, order: Order, made: list, used: set) -> None:
+    def _changing(self, courier: Courier) -> None:
+        """Remember a courier's route as it was before this request first changed it."""
+        self._routes_before.setdefault(courier.courier_id, list(courier.route))
+        self._touched_couriers[courier.courier_id] = courier
+
+    def _dispatch(self, courier: Courier, order: Order, made: list) -> None:
         at = self.state.at
+        self._changing(courier)
         order.status, order.courier_id, order.dispatched_at = DISPATCHED, courier.courier_id, at
-        courier.status, courier.order_id = TO_PICKUP, order.order_id
+        courier.order_ids.append(order.order_id)
+        courier.route += [stop(order.order_id, PICKUP), stop(order.order_id, DROPOFF)]
         del self.state.waiting[order.order_id]
-        used.add(courier.courier_id)
         made.append({"courier_id": courier.courier_id, "order_id": order.order_id})
         self._touched_orders[order.order_id] = order
-        self._touched_couriers[courier.courier_id] = courier
+
+    def _reroute(self, courier: Courier, stops) -> None:
+        """Replace a courier's route with `stops` if it is a valid route for the orders it
+        holds and keeps the next stop of a courier on its way; otherwise keep it."""
+        try:
+            route = [stop(item["order_id"], item["action"]) if isinstance(item, dict)
+                     else stop(*item) for item in stops]
+        except (TypeError, ValueError, KeyError):
+            return
+        need = []
+        for item in courier.route:
+            need.append((item["order_id"], item["action"]))
+        if sorted(need) != sorted((s["order_id"], s["action"]) for s in route):
+            return
+        seen = set()
+        for item in route:
+            if item["action"] == PICKUP:
+                seen.add(item["order_id"])
+            elif (item["order_id"], PICKUP) in need and item["order_id"] not in seen:
+                return          # a dropoff before its pickup
+        if courier.on_way and route[:1] != courier.route[:1]:
+            return
+        if route != courier.route:
+            self._changing(courier)
+            courier.route = route
 
     # ======================================================================
     # §9 ledger and summary
