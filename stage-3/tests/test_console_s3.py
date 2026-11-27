@@ -241,3 +241,14 @@ def test_nothing_in_a_row_runs_past_its_edge(svc, page):
     serve_fixed_day(page)
     open_console(page)
     assert page.evaluate(OVERFLOW) == []
+
+
+def test_a_courier_id_stays_on_one_line_and_one_order_is_singular(svc, page):
+    serve_fixed_day(page)
+    open_console(page)
+    for row in ("o-late", "o-risk", "o-ontime"):
+        lines = tid(page, f"order-{row}-courier").evaluate("e => e.getClientRects().length")
+        assert lines == 1, (row, lines)
+    delivered = " ".join(page.locator(".kpi-raw").nth(2).inner_text().split())
+    assert delivered.startswith("1 order ·"), delivered
+    assert text(page, "summary-delivered") == "1"

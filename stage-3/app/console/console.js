@@ -286,6 +286,8 @@ function render(day, withOrders = true) {
   $("accepted-main").textContent = countFormat.format(s.accepted);
   const share = s.accepted ? Math.round((100 * s.delivered) / s.accepted) : 0;
   $("delivered-main").textContent = countFormat.format(s.delivered);
+  $("accepted-noun").textContent = s.accepted === 1 ? "order" : "orders";
+  $("delivered-noun").textContent = s.delivered === 1 ? "order" : "orders";
   $("delivered-share").textContent = s.accepted ? ` · ${share}% of accepted` : "";
   $("value-main").textContent = shekels(s.value);
   $("value-main").classList.toggle("negative", s.value < 0);
