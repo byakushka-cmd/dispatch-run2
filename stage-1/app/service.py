@@ -5,9 +5,10 @@ of spec §4: token, permission, path ids, body, idempotency key, stale_time, the
 """
 from __future__ import annotations
 
-import hashlib
 import json
+import sys
 import threading
+import traceback
 from dataclasses import asdict
 
 from . import policies
@@ -17,20 +18,7 @@ from .model import (DELIVERED, DISPATCHED, IDLE, ORDER_STATUSES, PICKED_UP,
                     TO_DROPOFF, TO_PICKUP, Courier, Order, Restaurant, State, blocks,
                     order_value, split, travel)
 from .store import Store
-
-EXPORT_FORMAT = "dispatch-export"
-EXPORT_VERSION = 1
-
-
-def canonical(value) -> str:
-    """A body's comparable form: same JSON value, same string."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
-
-
-def checksum(state_doc: dict, responses: dict) -> str:
-    raw = canonical({"state": state_doc, "responses": responses}).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
-
+from .transfer import canonical, export_document, parse_import
 
 class Request:  # pylint: disable=too-few-public-methods
     """What the HTTP layer hands the service."""
@@ -60,6 +48,12 @@ class Service:
                 return self._route(req)
             except ApiError as error:
                 return error.status, error.body()
+            except Exception:  # pylint: disable=broad-except
+                # Never drop a connection: answer 500, and put memory back to what is on
+                # disk so a half-applied change is not kept.
+                traceback.print_exc(file=sys.stderr)
+                self.state, self.responses = self.store.load()
+                return 500, {"error": {"code": "internal", "message": "unexpected error"}}
 
     def _route(self, req: Request):  # pylint: disable=too-many-return-statements
         parts, method = req.parts, req.method
@@ -214,27 +208,10 @@ class Service:
         return state
 
     def _export(self):
-        state_doc = self.state.to_dict()
-        return 200, {"format": EXPORT_FORMAT, "version": EXPORT_VERSION,
-                     "state": state_doc, "responses": self.responses,
-                     "checksum": checksum(state_doc, self.responses)}
+        return 200, export_document(self.state, self.responses)
 
     def _import(self, req):
-        doc = self._json(req)
-        try:
-            require_object(doc, "body", ("format", "version", "state", "responses",
-                                         "checksum"))
-            if doc["format"] != EXPORT_FORMAT or doc["version"] != EXPORT_VERSION:
-                raise invalid("not a document this service exported")
-            if doc["checksum"] != checksum(doc["state"], doc["responses"]):
-                raise invalid("the document does not match its checksum")
-            state = State.from_dict(doc["state"])
-            responses = doc["responses"]
-        except ApiError:
-            raise
-        except (KeyError, TypeError, ValueError, AttributeError):
-            raise invalid("not a document this service exported") from None
-        self.state, self.responses = state, responses
+        self.state, self.responses = parse_import(self._json(req))
         self.store.snapshot(self.state, self.responses)
         return 204, None
 

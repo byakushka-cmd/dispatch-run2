@@ -23,14 +23,16 @@ class Handler(BaseHTTPRequestHandler):
         split = urlsplit(self.path)
         parts = [unquote(p) for p in split.path.split("/") if p]
         query = dict(parse_qsl(split.query, keep_blank_values=True))
-        length = int(self.headers.get("Content-Length") or 0)
-        if length < 0 or length > MAX_BODY:
-            self.send_error(413)
-            return
-        raw = self.rfile.read(length) if length else b""
-        headers = {k.lower(): v for k, v in self.headers.items()}
-        status, body = self.server.service.handle(
-            Request(self.command, parts, query, headers, raw))
+        length = (self.headers.get("Content-Length") or "0").strip()
+        if not length.isdigit() or int(length) > MAX_BODY:
+            self.close_connection = True     # the body cannot be read safely
+            status, body = 422, {"error": {"code": "validation_failed",
+                                           "message": "Content-Length is missing or invalid"}}
+        else:
+            raw = self.rfile.read(int(length)) if int(length) else b""
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            status, body = self.server.service.handle(
+                Request(self.command, parts, query, headers, raw))
         self.send_response(status)
         if body is None:
             self.send_header("Content-Length", "0")
