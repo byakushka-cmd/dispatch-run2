@@ -208,7 +208,9 @@ the traffic table (20 seconds a block all day without one), each courier's `shif
 `at` of its previous accepted report, and each order's `scheduled_for`. The export document is
 version 3. An import also takes a stage-1 (version 1) or stage-2 (version 2) document: no
 order is scheduled, no courier has a shift, a block takes 20 seconds all day, and a courier's
-previous report is its latest pickup or delivery.
+previous report is its latest pickup or delivery. The upgraded state is written as a stage-3
+snapshot before the import answers `204`, so a `SIGKILL` straight after it loses nothing
+(`tests/test_s3_upgrade_kill.py`, from live stage-1 and stage-2 containers).
 
 ### The stage-3 core (`app/service.py`)
 
