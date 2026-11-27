@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from .errors import invalid, is_int, require_list, require_object
+from .errors import ApiError, invalid, is_int, require_list, require_object
 from .model import (CANCELLED, DELIVERED, DISPATCHED, DROPOFF, IDLE, PICKED_UP, PICKUP, PICKUPS,
                     PLACED, SECOND_PICKUP, TO_DROPOFF, TO_PICKUP, State, blocks, default_traffic,
                     stop)
@@ -172,7 +172,8 @@ def _from_stage_3(raw: dict) -> dict:
     """A stage-3 (version 3) state, or an upgraded earlier one, in stage 4's form (stage-4
     "Upgrades"): no order is cancelled or has a second restaurant, an order was dispatched
     at most once (at its `dispatched_at`, to its `courier_id`), and no courier is offline or
-    has a stop report an undo could take back; every ledger entry is from one restaurant.
+    has a stop report an undo could take back until `_derive_last_reports` (reading E6)
+    finds one in the checked document; every ledger entry is from one restaurant.
     The rest is checked as a stage-4 document."""
     orders = []
     for item in require_list(raw["orders"], "state.orders"):
@@ -238,6 +239,103 @@ def _last_report(taken, cid: str, courier: dict, orders: dict) -> None:
             i not in orders or orders[i]["courier_id"] != cid
             or _int(share, "last_report pay") > orders[i]["pay"] for i, share in pays.items()):
         _fail("last_report pays")
+
+
+STOP_TIMES = {"picked_up": "picked_up_at", "delivered": "delivered_at"}   # stages 1 to 3
+
+
+def _derive_last_reports(raw: dict, responses: dict) -> None:
+    """Stage 4, reading E6: the `last_report` of each courier of an earlier stage's (checked)
+    document, so that an undo straight after the import puts back what the report changed.
+    Each record is derived exactly or not at all (`None`, and an undo is `409 wrong_state`):
+    see `_derived_report`. A derived record must pass the check an exported one does."""
+    places = {r["restaurant_id"]: (r["x"], r["y"]) for r in raw["restaurants"]}
+    orders = {o["order_id"]: o for o in raw["orders"]}
+    answers: dict = {}      # courier_id -> its accepted stop reports and their answers
+    for keyed in responses.values():
+        for stored in keyed.values():
+            parts = stored["path"].split("/")
+            if stored["status"] != 200 or len(parts) != 4 \
+                    or (parts[1], parts[3]) != ("couriers", "reports"):
+                continue
+            try:
+                body = json.loads(stored["body"])
+            except ValueError:
+                continue
+            if isinstance(body, dict) and body.get("event") in STOP_TIMES:
+                answers.setdefault(parts[2], []).append((body, stored["response"]))
+    for courier in raw["couriers"]:
+        try:
+            taken = _derived_report(courier, orders, places,
+                                    answers.get(courier["courier_id"], []))
+            if taken is not None:
+                _last_report(taken, courier["courier_id"], courier, orders)
+        except (ApiError, KeyError, TypeError, ValueError, AttributeError, IndexError):
+            taken = None
+        courier["last_report"] = taken
+
+
+def _derived_report(courier: dict, orders: dict, places: dict, answers: list):
+    """The courier's last stop report is the one stop of its orders made at `reported_at`
+    (no stop of its is later: before stage 4 a courier's reports never went back in time),
+    with the stored 200 answer to it. From them:
+    - `x`, `y`: the place of the stop it made before that one, where it set out from;
+    - `dispatched`: the orders it holds now that the answer's `courier` did not hold before
+      the answer's own dispatches;
+    - `index`: a picked-up order's place among the orders held before; a delivered one's by
+      `dispatched_at` (`order_ids` keep the order of dispatch), a tie settled by another
+      answer of the courier's that lists them all;
+    - `pays`: 10 x the blocks of that last leg, shared by the orders on board for it.
+    `None` when any of it is not known exactly: no report, two stops at that time, no stored
+    answer, or no stop before it (where the courier started the day is not exported)."""
+    cid, at = courier["courier_id"], courier["reported_at"]
+
+    def place(order, event):
+        return places[order["restaurant_id"]] if event == "picked_up" \
+            else (order["dx"], order["dy"])
+
+    stops = [(o[name], event, o) for o in orders.values() if o["courier_id"] == cid
+             for event, name in STOP_TIMES.items() if o[name] is not None]
+    last = [s for s in stops if s[0] == at]
+    earlier = [s for s in stops if s[0] < at]
+    if at is None or len(last) != 1 or not earlier or len(last) + len(earlier) != len(stops):
+        return None
+    _, event, order = last[0]
+    oid, delivered = order["order_id"], event == "delivered"
+    then = max(s[0] for s in earlier)
+    origins = {place(o, e) for t, e, o in earlier if t == then}
+    mine = [answer for body, answer in answers
+            if (body.get("order_id"), body.get("at"), body["event"]) == (oid, at, event)]
+    if len(origins) != 1 or len(mine) != 1 \
+            or place(order, event) != (courier["x"], courier["y"]):
+        return None
+    after = mine[0]["courier"]
+    sent = {d["order_id"] for d in mine[0]["dispatches"] if d["courier_id"] == cid}
+    held_after = after["order_ids"] if "order_ids" in after \
+        else [after["order_id"]] if after["order_id"] is not None else []     # stage 1
+    held = [i for i in held_after if i not in sent]
+    if any(i not in courier["order_ids"] for i in held) or (oid in held) == delivered:
+        return None
+    if delivered:
+        mark = order["dispatched_at"]
+        tied = [i for i in held if orders[i]["dispatched_at"] == mark]
+        index = sum(1 for i in held if orders[i]["dispatched_at"] < mark)
+        if tied:
+            known = [answer["courier"].get("order_ids", []) for _, answer in answers]
+            known = [ids for ids in known if all(i in ids for i in [oid, *tied])]
+            if not known:
+                return None
+            index += sum(1 for i in tied if known[0].index(i) < known[0].index(oid))
+    else:
+        index = held.index(oid)
+    aboard = [i for i in held if orders[i]["picked_up_at"] is not None and i != oid] \
+        + ([oid] if delivered else [])
+    (x, y), (sx, sy) = origins.pop(), place(order, event)
+    share = 10 * blocks(x, y, sx, sy) // len(aboard) if aboard else 0
+    return {"order_id": oid, "event": event, "at": at, "x": x, "y": y,
+            "count": courier["delivered_count"] - delivered, "index": index,
+            "dispatched": [i for i in courier["order_ids"] if i not in held],
+            "pays": {i: share for i in aboard}}
 
 
 def _traffic(value) -> list:
@@ -442,4 +540,6 @@ def parse_import(doc) -> tuple[State, dict]:
                     or not is_int(stored["status"]) \
                     or not isinstance(stored["response"], dict):
                 _fail("stored response")
+    if version < VERSION:
+        _derive_last_reports(raw, responses)
     return State.from_dict(raw), responses
