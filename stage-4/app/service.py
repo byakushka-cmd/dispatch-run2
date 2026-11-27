@@ -15,11 +15,13 @@ from . import console, past, policies
 from .eta import live_order
 from .errors import (ApiError, conflict, invalid, not_found, require_int,
                      require_list, require_location, require_object, require_str)
-from .model import (DELIVERED, DISPATCHED, DROPOFF, ORDER_STATUSES, PICKED_UP, PICKUP,
-                    PICKUPS, SECOND_PICKUP, Courier, Order, Restaurant, State, blocks,
-                    order_value, split_two, stop, stop_place)
+from .model import (CANCELLED, DELIVERED, DISPATCHED, DROPOFF, ORDER_STATUSES, PICKED_UP,
+                    PICKUP, PICKUPS, PLACED, SECOND_PICKUP, Courier, Order, Restaurant, State,
+                    blocks, order_value, split_two, stop, stop_place)
 from .store import Store
 from .transfer import canonical, export_document, parse_import
+
+
 
 class Request:  # pylint: disable=too-few-public-methods
     """What the HTTP layer hands the service."""
@@ -105,6 +107,9 @@ class Service:
         if len(parts) == 3 and parts[0] == "couriers" and parts[2] == "reports" \
                 and method == "POST":
             return self._report, {"courier"}
+        if len(parts) == 3 and parts[0] == "orders" and parts[2] == "cancel" \
+                and method == "POST":
+            return self._cancel, {"customer"}
         return None
 
     def _caller(self, req: Request) -> tuple:
@@ -313,6 +318,30 @@ class Service:
             return 200, past.order_as_of(self.state, order, req.values("as_of"))
         return 200, live_order(self.state, order)
 
+    def _cancel(self, req, caller):
+        """Stage 4, Cancellations: a `placed` order becomes `cancelled`; any other is
+        `409 too_late`. Another customer's order is `404`, like an unknown one."""
+        order = self.state.orders.get(req.parts[1])
+        if order is None or order.customer_id != caller[1]:
+            raise not_found("no such order")
+        body = self._json(req)
+        require_object(body, "body", ("at",))
+        at = require_int(body["at"], "at", 0)
+
+        def work():
+            self._stale(at)
+            if order.status != PLACED:
+                raise conflict("too_late", f"the order is {order.status}, no longer placed")
+            self.state.at = at
+            order.status, order.cancelled_at = CANCELLED, at
+            del self.state.waiting[order.order_id]
+            self._touched_orders[order.order_id] = order
+            self._release(None, [order.order_id])
+            dispatches, routes = self._decide()
+            return 200, {"order": live_order(self.state, order), "dispatches": dispatches,
+                         "routes": routes}
+        return self._keyed(req, caller, body, work)
+
     def _page(self, req, known: dict):
         """`limit` and `after` query parameters."""
         limit = req.query.get("limit", "50")
@@ -358,9 +387,12 @@ class Service:
             raise ApiError(403, "forbidden", "a courier reports only for itself")
         courier = self.state.couriers[courier_id]
         body = self._json(req)
+        if not isinstance(body, dict) or body.get("event") not in (*EVENT_ACTIONS, "offline"):
+            raise invalid("event must be picked_up, second_picked_up, delivered or offline")
+        if body["event"] == "offline":
+            require_object(body, "body", ("event", "at"))     # an order_id is refused
+            return self._offline(req, caller, courier, require_int(body["at"], "at", 0), body)
         require_object(body, "body", ("event", "order_id", "at"))
-        if body["event"] not in EVENT_ACTIONS:
-            raise invalid("event must be picked_up, second_picked_up or delivered")
         if not isinstance(body["order_id"], str):
             raise invalid("order_id must be a string")
         at = require_int(body["at"], "at", 0)
@@ -398,6 +430,40 @@ class Service:
             return 200, {"courier": courier.public(), "dispatches": dispatches,
                          "routes": routes}
         return self._keyed(req, caller, body, work)
+
+    def _offline(self, req, caller, courier: Courier, at: int, body):
+        """Stage 4, Couriers going offline: for the rest of the day. The orders it has
+        picked nothing up for go back to `placed`; it keeps the rest and finishes its route,
+        which may be reordered, as it has not left for its next stop yet."""
+        def work():
+            self._stale(at)                     # never late
+            if courier.offline:
+                raise conflict("wrong_state", "the courier is already offline")
+            self.state.at = at
+            self._changing(courier)
+            courier.offline, courier.last_report, courier.reported_at = True, None, at
+            courier.on_way, courier.left_at = False, None
+            released = [self.state.orders[i] for i in courier.order_ids
+                        if self.state.orders[i].picked_nothing_up()]
+            for order in released:
+                self._unassign(courier, order)
+            self._release(courier.courier_id, [o.order_id for o in released])
+            dispatches, routes = self._decide()
+            return 200, {"courier": courier.public(), "dispatches": dispatches,
+                         "routes": routes}
+        return self._keyed(req, caller, body, work)
+
+    def _unassign(self, courier: Courier, order: Order) -> None:
+        """Stage 4: give an order its courier has picked nothing up for back to `placed`:
+        `courier_id` and `dispatched_at` null again, its stops out of the route, waiting to
+        be dispatched again (to anyone), and the return kept in its `assignments`."""
+        self._changing(courier)
+        order.status, order.courier_id, order.dispatched_at = PLACED, None, None
+        order.assignments.append([self.state.at, None])
+        courier.order_ids.remove(order.order_id)
+        courier.route = [s for s in courier.route if s["order_id"] != order.order_id]
+        self.state.requeue(order.order_id)
+        self._touched_orders[order.order_id] = order
 
     def _travel(self, courier: Courier, order: Order, action: str) -> None:
         """The leg to the stop just reached: the orders on board when the courier left
@@ -452,7 +518,7 @@ class Service:
         for courier_id, order_id in planned:
             courier, order = state.couriers.get(courier_id), state.orders.get(order_id)
             if courier is None or order is None or not courier.has_room() \
-                    or order_id not in state.waiting or not courier.on_shift(state.at):
+                    or order_id not in state.waiting or not state.available(courier):
                 continue        # never act on a dispatch the rules forbid
             self._dispatch(courier, order, made)
         for courier_id, stops in sorted(proposed.items()):
@@ -463,7 +529,7 @@ class Service:
                           if state.orders[i].promised_by < state.at),
                          key=lambda o: (o.promised_by, o.order_id))
         for order in overdue:
-            idle = [c for c in state.idle_couriers() if c.on_shift(state.at)]
+            idle = [c for c in state.idle_couriers() if state.available(c)]
             if not idle:
                 break
             place = state.restaurants[order.restaurant_id]
@@ -543,9 +609,11 @@ class Service:
         if "as_of" in req.query:
             return 200, past.summary_as_of(self.state, req.values("as_of"))
         state = self.state
-        value = 0
+        value = cancelled = 0
         for order in state.orders.values():
-            if order.delivered_at is not None:
+            if order.status == CANCELLED:
+                cancelled += 1          # value 0, even if it had been counted as lost
+            elif order.delivered_at is not None:
                 value += order_value(order.price, order.promised_by, order.delivered_at)
             elif state.at > order.promised_by + 1800:
                 value += order_value(order.price, order.promised_by, None)
@@ -557,7 +625,7 @@ class Service:
         return 200, {"at": state.at, "accepted": len(state.orders),
                      "delivered": len(state.ledger), "value": value,
                      "restaurant_total": totals[0], "courier_total": totals[1],
-                     "platform_total": totals[2]}
+                     "platform_total": totals[2], "cancelled": cancelled}
 
 
 # The stop each report event makes (stage 2; stage 4 adds `second_picked_up`).

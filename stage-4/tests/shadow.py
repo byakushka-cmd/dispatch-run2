@@ -136,6 +136,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                    if o["delivered_at"] is not None or self.at > o["promised_by"] + LATE]
         return {"at": self.at, "accepted": len(self.orders), "delivered": len(done),
                 "value": sum(settled),
+                "cancelled": 0,                  # stage 4: a shadow day cancels nothing
                 "restaurant_total": sum(e["restaurant"] for e in self.ledger),
                 "courier_total": sum(e["courier"] for e in self.ledger),
                 "platform_total": sum(e["platform"] for e in self.ledger),

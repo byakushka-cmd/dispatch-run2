@@ -69,6 +69,7 @@ def past_summary(shadow, t: int) -> dict:
         elif t > o["promised_by"] + LATE:
             worth += value(o["price"], o["promised_by"], None)
     return {"at": t, "accepted": len(orders), "delivered": len(done), "value": worth,
+            "cancelled": 0,                                 # stage 4: no shadow order is cancelled
             "restaurant_total": sum(e["restaurant"] for e in entries),
             "courier_total": sum(e["courier"] for e in entries),
             "platform_total": sum(e["platform"] for e in entries),

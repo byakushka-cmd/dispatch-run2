@@ -324,14 +324,36 @@ stage-4 work builds on, and it changes no answer:
 - An order keeps `assignments`, one `[at, courier_id]` per dispatch. Reads of the past use
   it once an order can go back to `placed` and be dispatched again.
 - Orders and couriers carry the stage-4 fields (`cancelled_at`, the second restaurant's
-  fields, `offline`, and `last_report`, what a courier's last stop report changed). They are
-  kept in snapshots, but they are not in any answer yet.
+  fields, `offline`, and `last_report`, what a courier's last stop report changed), kept in
+  snapshots. `assignments` and `last_report` are never in an answer.
 - After the core sends orders back to `placed` or cancels them, the service calls the
   policy's `release(state, courier_id, order_ids)`, if it has one, before `decide`.
-- The export document carries those fields too, and its version stays 3 until the stage-4
-  tag is added. An import takes a version-3 document with or without them: without them
-  (a stage-3 service's export), no order is cancelled or from two restaurants, an order's
+- The export document carries those fields too and says version 4. An import also takes the
+  documents of the stage-1, stage-2 and stage-3 services (versions 1 to 3, each with exactly
+  its own stage's fields): no order in them is cancelled or from two restaurants, an order's
   `assignments` is its one dispatch, and no courier is offline or has a report to undo.
+
+### Cancellations and couriers going offline
+
+- `POST /orders/{order_id}/cancel` checks, in turn: the token; that the caller is a customer
+  (`403` otherwise); the order (`404` if unknown or another customer's); the body (`{"at"}`
+  only); the `Idempotency-Key` and a repeat; `409 stale_time`; then `409 too_late` unless the
+  order is `placed`, cancelled orders included. A cancelled order leaves the waiting orders,
+  its `eta` is null, and the summary values it at 0.
+- An `offline` report: an `order_id` or any other field is `422`; then the key, then
+  `409 stale_time` for an `at` below the highest accepted one, then `409 wrong_state` for a
+  courier already offline. It is the courier's accepted report at its `at` (the floor for
+  its later late reports) and leaves no report to undo.
+- The orders it gives back are those with neither pickup reported. Each is `placed` again,
+  back among the waiting orders in acceptance order (as after a restart), with `[at, null]`
+  added to its `assignments`. The courier has not left: it sets out for what is left of its
+  route at the report's `at`, from where it is, unless the policy reroutes it first.
+- Reads of the past take `courier_id` and `dispatched_at` from the last `assignments` entry
+  at or before `as_of` (of several in one second, the last made). An order cancelled by
+  `as_of` is `cancelled` and worth 0; one cancelled later reads as it stood.
+- No dispatch, the policy's or the overdue rule's, names an offline courier. The stage-1 to
+  stage-3 policies do not know couriers can go offline: the core passes over what they plan
+  for one, and the stage-4 policies plan around it.
 
 ### Two-restaurant orders (stage 4)
 
