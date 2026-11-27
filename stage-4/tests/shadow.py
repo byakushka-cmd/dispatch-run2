@@ -100,7 +100,9 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
         for o in orders:
             # stage-3 Upgrades: no order of an earlier stage's export is scheduled
             # stage 4: and none of them is from two restaurants
-            self.orders[o["order_id"]] = {"scheduled_for": None, **SECOND_NONE, **o, "pay": 0}
+            # and none of them is cancelled
+            self.orders[o["order_id"]] = {"scheduled_for": None, **SECOND_NONE, "cancelled_at": None,
+                                          **o, "pay": 0}
         for cid, rec in couriers.items():
             c = self.couriers[cid]
             c.update(location=dict(rec["location"]), delivered_count=rec["delivered_count"])
@@ -114,7 +116,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
 
     # -- the spec's views ----------------------------------------------------
     def record(self, courier_id: str) -> dict:
-        """The courier record (stage 2; stage 3 adds `shift`)."""
+        """The courier record (stage 2; stage 3 adds `shift`, stage 4 `offline`)."""
         c = self.couriers[courier_id]
         route = [stop_dict(s) for s in c["route"]]
         return {"courier_id": courier_id,
@@ -122,7 +124,8 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                 ("to_pickup" if route[0]["action"] == "pickup" else "to_dropoff"),
                 "location": c["location"], "order_id": route[0]["order_id"] if route else None,
                 "delivered_count": c["delivered_count"], "capacity": c["capacity"],
-                "order_ids": list(c["held"]), "route": route, "shift": c["shift"]}
+                "order_ids": list(c["held"]), "route": route, "shift": c["shift"],
+                "offline": False}
 
     def summary(self) -> dict:
         done = [o for o in self.orders.values() if o["delivered_at"] is not None]
@@ -131,6 +134,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                    if o["delivered_at"] is not None or self.at > o["promised_by"] + LATE]
         return {"at": self.at, "accepted": len(self.orders), "delivered": len(done),
                 "value": sum(settled),
+                "cancelled": 0,                  # stage 4: a shadow day cancels nothing
                 "restaurant_total": sum(e["restaurant"] for e in self.ledger),
                 "courier_total": sum(e["courier"] for e in self.ledger),
                 "platform_total": sum(e["platform"] for e in self.ledger)}

@@ -54,7 +54,8 @@ def test_ledger_in_delivery_order_with_paging(svc):
 def test_summary_matches_ledger(svc):
     s0 = svc.summary()
     assert set(s0) == {"at", "accepted", "delivered", "value", "restaurant_total",
-                       "courier_total", "platform_total"}
+                       "courier_total", "platform_total", "cancelled"}    # stage 4 cancelled
+    assert s0["cancelled"] == 0
     svc.deliver(100, price=8400, dropoff={"x": 110, "y": 110})
     svc.deliver(svc.summary()["at"], restaurant_id="r2", price=5800,
                 dropoff={"x": 300, "y": 320})

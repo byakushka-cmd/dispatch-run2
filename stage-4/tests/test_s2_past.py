@@ -16,7 +16,8 @@ ORDER_FIELDS = ("order_id", "customer_id", "restaurant_id", "dropoff", "price", 
                 "placed_at", "ready_at", "promised_by", "courier_id", "dispatched_at",
                 "picked_up_at", "delivered_at", "scheduled_for",   # stage 3 adds scheduled_for
                 "second_restaurant_id", "second_ready_at",         # stage 4 the second
-                "second_picked_up_at")                             # restaurant's fields
+                "second_picked_up_at",                             # restaurant's fields
+                "cancelled_at")                                    # and cancelled_at
 
 
 def past_order(order: dict, t: int) -> dict | None:
@@ -48,6 +49,7 @@ def past_summary(shadow, t: int) -> dict:
         elif t > o["promised_by"] + LATE:
             worth += value(o["price"], o["promised_by"], None)
     return {"at": t, "accepted": len(orders), "delivered": len(done), "value": worth,
+            "cancelled": 0,                                 # stage 4: no shadow order is cancelled
             "restaurant_total": sum(e["restaurant"] for e in entries),
             "courier_total": sum(e["courier"] for e in entries),
             "platform_total": sum(e["platform"] for e in entries)}
