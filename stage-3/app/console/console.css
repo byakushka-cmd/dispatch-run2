@@ -171,6 +171,7 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 .shift-finishing { background: var(--risk-bg); color: var(--risk); }
 .grid tr.off > th.id { color: var(--muted); }
 .who .label { display: none; }
+.who span { white-space: nowrap; }      /* a courier id never breaks at its hyphen */
 .who .none { color: var(--muted); font-style: italic; }
 .when small { color: var(--muted); }
 tr.late .when small { color: var(--late); font-weight: 600; }
