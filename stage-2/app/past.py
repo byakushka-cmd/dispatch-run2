@@ -1,31 +1,87 @@
-"""Reading the past: `GET /orders/{order_id}?as_of=` and `GET /summary?as_of=`.
+"""Reading the past (stage 2): `GET /orders/{order_id}?as_of=` and `GET /summary?as_of=`.
 
-Placeholder wired by S2-T0; S2-T5 implements the stage-2 "Reading the past" section here.
-Until then both answer the day as it stands now, as stage 1 did.
+The day as it stood at `as_of` is worked out from what the service keeps anyway. An order is
+placed once, dispatched to one courier at most once and never handed to another, and its
+`placed_at`, `dispatched_at`, `picked_up_at` and `delivered_at` never change once set; its
+ledger entry (the price split) is fixed when it is delivered. So whatever an order or the
+summary showed at any earlier second follows from those fields: no event log is kept.
+
+Readings of the text (also in RUN.md):
+- `as_of` is ASCII decimal digits only (leading zeros allowed, as for `limit`), from 0 to
+  the highest accepted `at`, and given once; anything else, including an empty or repeated
+  `as_of`, is `422 validation_failed`.
+- "At or before `as_of`" includes what happened at the `as_of` second itself.
 """
 from __future__ import annotations
 
-from .model import order_value
+from .errors import invalid, not_found
+from .model import DELIVERED, DISPATCHED, LATE, PICKED_UP, PLACED, order_value
+
+MAX_DIGITS = 20        # far above any `at` the service accepts; bounds int() on hostile input
 
 
-def order_as_of(state, order, values: list) -> dict:  # pylint: disable=unused-argument
-    """The order as it stood at `as_of` (every value the query gave, in order)."""
-    return order.public()
+def parse_as_of(state, values: list) -> int:
+    """The `as_of` second the query asks for; 422 unless it is one integer in 0..state.at."""
+    if len(values) != 1:
+        raise invalid("as_of must be given once")
+    raw = values[0]
+    if not raw or len(raw) > MAX_DIGITS or any(c not in "0123456789" for c in raw):
+        raise invalid("as_of must be an integer from 0 to the highest accepted at")
+    as_of = int(raw)
+    if as_of > state.at:
+        raise invalid("as_of must be an integer from 0 to the highest accepted at")
+    return as_of
 
 
-def summary_as_of(state, values: list) -> dict:  # pylint: disable=unused-argument
-    """The summary as it stood at `as_of` (every value the query gave, in order)."""
-    value = 0
+def _seen(when, as_of: int):
+    """A recorded time if it happened by `as_of`, else None."""
+    return when if when is not None and when <= as_of else None
+
+
+def order_at(order, as_of: int) -> dict:
+    """The order object of §6 as it stood at `as_of` (the order was placed by then)."""
+    dispatched = _seen(order.dispatched_at, as_of)
+    picked = _seen(order.picked_up_at, as_of)
+    delivered = _seen(order.delivered_at, as_of)
+    status = DELIVERED if delivered is not None else PICKED_UP if picked is not None \
+        else DISPATCHED if dispatched is not None else PLACED
+    record = order.public()
+    record.update(status=status, courier_id=order.courier_id if dispatched is not None else None,
+                  dispatched_at=dispatched, picked_up_at=picked, delivered_at=delivered)
+    return record
+
+
+def order_as_of(state, order, values: list) -> dict:
+    """`GET /orders/{id}?as_of=`: called after the caller and the path id are checked."""
+    as_of = parse_as_of(state, values)
+    if order.placed_at > as_of:
+        raise not_found("no such order at that time")
+    return order_at(order, as_of)
+
+
+def summary_at(state, as_of: int) -> dict:
+    """The summary of §9 as it stood at `as_of`."""
+    accepted = delivered = value = 0
     for order in state.orders.values():
-        if order.delivered_at is not None:
+        if order.placed_at > as_of:
+            continue
+        accepted += 1
+        if order.delivered_at is not None and order.delivered_at <= as_of:
+            delivered += 1
             value += order_value(order.price, order.promised_by, order.delivered_at)
-        elif state.at > order.promised_by + 1800:
+        elif as_of > order.promised_by + LATE:
             value += order_value(order.price, order.promised_by, None)
     totals = [0, 0, 0]
     for entry in state.ledger:
-        totals[0] += entry["restaurant"]
-        totals[1] += entry["courier"]
-        totals[2] += entry["platform"]
-    return {"at": state.at, "accepted": len(state.orders), "delivered": len(state.ledger),
-            "value": value, "restaurant_total": totals[0], "courier_total": totals[1],
+        if state.orders[entry["order_id"]].delivered_at <= as_of:
+            totals[0] += entry["restaurant"]
+            totals[1] += entry["courier"]
+            totals[2] += entry["platform"]
+    return {"at": as_of, "accepted": accepted, "delivered": delivered, "value": value,
+            "restaurant_total": totals[0], "courier_total": totals[1],
             "platform_total": totals[2]}
+
+
+def summary_as_of(state, values: list) -> dict:
+    """`GET /summary?as_of=`."""
+    return summary_at(state, parse_as_of(state, values))

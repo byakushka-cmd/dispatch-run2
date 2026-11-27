@@ -82,6 +82,28 @@ Where the spec leaves a case open, the service does this:
   the share. A leg with nothing on board pays nothing. At delivery the courier is paid
   `min(600 + the order's shares, price − restaurant)` and the platform the rest.
 
+### Reading the past and upgrades (stage 2)
+
+- `as_of` on `GET /orders/{order_id}` and `GET /summary` is ASCII decimal digits only
+  (leading zeros allowed, as for `limit`), from 0 to the highest accepted `at`, given once.
+  An empty, signed, fractional, non-ASCII-digit, too large or repeated `as_of` is
+  `422 validation_failed`, checked after the caller, permission and order id. After a
+  reset the highest accepted `at` is 0, so `as_of=0` is valid.
+- "At or before `as_of`" includes what happened at the `as_of` second itself. An order
+  placed at `as_of` is shown; one placed later is `404`.
+- The past is worked out from each order's own times (`placed_at`, `dispatched_at`,
+  `picked_up_at`, `delivered_at`) and its ledger entry, which never change once set; no
+  event log is kept, so `as_of` reads survive restarts, exports and imports with the state
+  (`app/past.py`).
+- `POST /_test/import` also takes a stage-1 export (`"version": 1`). Every courier gets
+  capacity 1. A courier holding an order is on its way to that order's next stop: its route
+  is the order's remaining stops (pickup and dropoff, or dropoff), and it left when the
+  order was dispatched or picked up. A delivered order's travel share is what stage 1 paid
+  (`10 × blocks`, restaurant to drop-off); an undelivered one starts at 0, its one leg
+  still to go carrying it alone. The stage-1 policy's memory (`plan`) is not carried over:
+  the stage-2 policy plans again from the orders and couriers. Stored responses are kept as
+  they were, so a repeat of a stage-1 request returns the stage-1 bytes, with no `routes`.
+
 ### The operations console (stage 2)
 
 - `GET /console` and its files (`/console/console.js`, `/console/console.css`) are served

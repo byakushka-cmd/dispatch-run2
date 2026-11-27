@@ -10,11 +10,12 @@ import hashlib
 import json
 
 from .errors import invalid, is_int, require_list, require_object
-from .model import (DELIVERED, DISPATCHED, DROPOFF, ORDER_STATUSES, PICKED_UP, PICKUP,
-                    PLACED, State)
+from .model import (DELIVERED, DISPATCHED, DROPOFF, IDLE, ORDER_STATUSES, PICKED_UP, PICKUP,
+                    PLACED, TO_DROPOFF, TO_PICKUP, State, blocks, stop)
 
 FORMAT = "dispatch-export"
-VERSION = 2            # stage 2's own documents; stage 1's were version 1
+VERSION = 2            # stage 2's own documents
+STAGE_1_VERSION = 1    # documents exported by the stage-1 service, upgraded on import
 
 RESTAURANT_FIELDS = ("restaurant_id", "x", "y", "prep_seconds")
 COURIER_FIELDS = ("courier_id", "token", "x", "y", "capacity", "order_ids", "route", "on_way",
@@ -24,6 +25,9 @@ ORDER_FIELDS = ("order_id", "customer_id", "restaurant_id", "dx", "dy", "price",
                 "picked_up_at", "delivered_at", "pay")
 LEDGER_FIELDS = ("order_id", "courier_id", "restaurant_id", "price", "restaurant", "courier",
                  "platform")
+STAGE_1_COURIER_FIELDS = ("courier_id", "token", "x", "y", "status", "order_id",
+                          "delivered_count")
+STAGE_1_ORDER_FIELDS = ORDER_FIELDS[:-1]          # stage 1 had no `pay`
 STATE_FIELDS = ("restaurants", "couriers", "customers", "ops_token", "orders", "ledger", "at",
                 "next_order", "plan", "seeded")
 STORED_FIELDS = ("path", "body", "status", "response")
@@ -71,15 +75,73 @@ def _exact(value, fields: tuple, what: str) -> dict:
     return value
 
 
+def _from_stage_1(raw: dict) -> dict:
+    """A stage-1 (version 1) state in stage 2's form (stage-2 "Upgrades"): every courier has
+    capacity 1. A courier holding an order is on its way to that order's next stop: its route
+    is the stops the order still needs, and it left when the order was dispatched (for the
+    pickup) or picked up (for the dropoff). An order's `pay` is what stage 1 paid for its
+    travel once delivered (10 x blocks, restaurant to drop-off), else 0: the one leg still to
+    go carries it alone. The stage-1 policy's `plan` is not carried over: it is another
+    policy's memory, and the stage-2 policy plans again from the state. The rest of the
+    document, the stored responses included, is taken as it is and then checked like a
+    stage-2 document."""
+    orders = {}
+    for item in require_list(raw["orders"], "state.orders"):
+        _exact(item, STAGE_1_ORDER_FIELDS, "order")
+        if _str(item["order_id"], "order_id") in orders:
+            _fail("order_id repeated")      # a dict would keep only the last copy
+        orders[item["order_id"]] = item
+    restaurants = {r["restaurant_id"]: r
+                   for r in require_list(raw["restaurants"], "state.restaurants")
+                   if isinstance(r, dict) and isinstance(r.get("restaurant_id"), str)}
+    couriers = []
+    for item in require_list(raw["couriers"], "state.couriers"):
+        _exact(item, STAGE_1_COURIER_FIELDS, "courier")
+        oid = item["order_id"]
+        order = orders.get(oid) if isinstance(oid, str) else None
+        if oid is None:
+            route, left_at, status = [], None, IDLE
+        elif order is None or order["status"] not in (DISPATCHED, PICKED_UP) \
+                or order["courier_id"] != item["courier_id"]:
+            _fail("courier order")
+        elif order["status"] == DISPATCHED:
+            route = [stop(oid, PICKUP), stop(oid, DROPOFF)]
+            left_at, status = order["dispatched_at"], TO_PICKUP
+        else:
+            route, left_at, status = [stop(oid, DROPOFF)], order["picked_up_at"], TO_DROPOFF
+        if item["status"] != status:
+            _fail("courier status")
+        couriers.append({"courier_id": item["courier_id"], "token": item["token"],
+                         "x": item["x"], "y": item["y"], "capacity": 1,
+                         "order_ids": [oid] if oid is not None else [], "route": route,
+                         "on_way": oid is not None, "left_at": left_at,
+                         "delivered_count": item["delivered_count"]})
+    converted = []
+    for item in orders.values():
+        pay = 0
+        if item["status"] == DELIVERED:
+            rid = item["restaurant_id"]
+            place = restaurants.get(rid) if isinstance(rid, str) else None
+            if not isinstance(place, dict) or not all(
+                    is_int(v) for v in (place.get("x"), place.get("y"), item["dx"], item["dy"])):
+                _fail("order references")
+            pay = 10 * blocks(place["x"], place["y"], item["dx"], item["dy"])
+        converted.append({**item, "pay": pay})
+    return {**raw, "couriers": couriers, "orders": converted, "plan": {}}
+
+
 def parse_import(doc) -> tuple[State, dict]:
     """The state and stored responses of an exported document; 422 for anything else."""
     require_object(doc, "body", ("format", "version", "state", "responses", "checksum"))
-    if doc["format"] != FORMAT or doc["version"] != VERSION:
+    if doc["format"] != FORMAT or not is_int(doc["version"]) \
+            or doc["version"] not in (STAGE_1_VERSION, VERSION):     # True == 1 in Python
         _fail("format or version")
     if not isinstance(doc["checksum"], str) or \
             doc["checksum"] != checksum(doc["state"], doc["responses"]):
         _fail("checksum")
     raw = _exact(doc["state"], STATE_FIELDS, "state")
+    if doc["version"] == STAGE_1_VERSION:
+        raw = _from_stage_1(raw)
     tokens: set = set()
 
     def token(value, what):

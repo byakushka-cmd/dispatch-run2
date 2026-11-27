@@ -115,6 +115,37 @@ def test_a_tampered_stage_1_export_is_still_refused(svc):
     assert svc.summary()["at"] == 77
 
 
+def forged(change):
+    """The fixture export changed by `change(doc)` and sealed again with the service's own
+    checksum, so only the import's checks of the content can refuse it."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+    from app.transfer import checksum  # pylint: disable=import-outside-toplevel
+    doc = json.loads(json.dumps(DATA["export"]))
+    change(doc)
+    doc["checksum"] = checksum(doc["state"], doc["responses"])
+    return doc
+
+
+def test_a_resealed_export_with_no_change_still_imports(svc):
+    """The control for the test below: resealing alone does not make a document refused."""
+    expect(svc.req("POST", "/_test/import", json=forged(lambda d: None), timeout=SLOW_LIMIT), 204)
+    replay_all(svc)
+
+
+@pytest.mark.parametrize("name, change", [
+    ("a repeated order", lambda d: d["state"]["orders"].append(
+        {**d["state"]["orders"][0], "price": 99999})),
+    ("version true", lambda d: d.update(version=True)),
+])
+def test_a_stage_1_export_the_service_did_not_produce_is_refused(svc, name, change):
+    """stage-1 §11: "An import of a document the service did not produce is
+    `422 validation_failed` and changes nothing"."""
+    expect(svc.tick(77), 200)
+    resp = svc.req("POST", "/_test/import", json=forged(change), timeout=SLOW_LIMIT)
+    expect(resp, 422, "validation_failed")
+    assert svc.summary()["at"] == 77, name
+
+
 @pytest.mark.skipif(not (STAGE1 and WORLD), reason="set DISPATCH_STAGE1_URL and DISPATCH_WORLD")
 def test_a_simulated_day_moves_from_stage_1_to_stage_2(svc):
     """The kickoff simulator plays half a day on the stage-1 service; its export goes into
