@@ -103,6 +103,14 @@ class AcceptanceOrder(Policy):
         return sorted(order_ids, key=state.order_index.__getitem__)
 
 
+class Rebuilt(Policy):
+    """After an undo, the plan rebuilt from the route instead of started with the stop."""
+
+    def release(self, state, courier_id, order_ids):
+        self._plans(state)
+        super().release(state, courier_id, order_ids)
+
+
 class Without4(Policy):
     """An offline courier's plan is tried for a new order like any other."""
 
@@ -327,3 +335,22 @@ def test_overdue_orders_go_earliest_promised_by_first():
     state.couriers["c2"].offline = True
     state.add_order(order("o0", promised_by=600))
     assert Policy().decide(state)[0] == [("c1", "o1")]
+
+
+def test_after_an_undo_the_rest_of_the_plan_stays_in_place():
+    """c1 (capacity 2) holds o1 and o2, with o3 planned between o1's and o2's dropoffs. The
+    mistaken pickup of o1 is taken back: its route is o1's pickup again, then o2's pickup and
+    both dropoffs; no order went back to `placed`. The plan is the stop taken back followed
+    by the plan as it stood: o3 keeps its place."""
+    c1 = Courier("c1", "t1", 100, 100, capacity=2, on_way=True, left_at=100)
+    state = town(c1, at=100)
+    held(state, c1, order("o1", promised_by=5000), P)
+    held(state, c1, order("o2", promised_by=5000), P, D)
+    c1.route.insert(2, {"order_id": "o1", "action": D})
+    state.add_order(order("o3", promised_by=5000))
+    expected = [("o1", P), ("o2", P), ("o1", D), ("o3", P), ("o2", D), ("o3", D)]
+    for policy, plan in ((Policy(), expected), (Rebuilt(), expected[:3] + [
+            ("o2", D), ("o3", P), ("o3", D)])):
+        state.plan["plans"] = {"c1": [["o2", P], ["o1", D], ["o3", P], ["o2", D], ["o3", D]]}
+        policy.release(state, "c1", [])
+        assert plans(state)["c1"] == plan

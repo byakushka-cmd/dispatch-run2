@@ -314,7 +314,7 @@ the share of the way from baseline3's value to the day's ceiling, clipped at 0. 
 | 5000x200, 5 days | 0.313 | 0.301 | 0 |
 | 1500x40 rush mix, 5 days | 0.153 | 0.131 | 0 |
 
-The rush mix is `tools/bench.py --mix rush`: the simulator's day with heavier rush-hour
+The rush mix is `tools/bench.py --stage 3 --mix rush`: the simulator's day with heavier rush-hour
 traffic and every courier on one of three shifts. The days most at risk are the smallest
 (150x10 and 300x10). There a handful of orders decides the day, and baseline3 already makes
 about 60% of the ceiling on some of them.
@@ -462,11 +462,13 @@ change, which must answer otherwise. Where the text leaves a choice open, it doe
 - When a courier goes offline, the orders that leave its plan are the ones the core gave
   back and the ones planned for it but not yet dispatched. Both are tried in the other
   plans as newly placed orders are.
+- After an undo the stop taken back goes back to the front of the courier's plan, and the
+  rest of the plan keeps its order; the orders that went back to `placed` then leave it.
 - Orders re-tried after an offline report or an undo go earliest `promised_by` first, and
   the earliest accepted on a tie. An order no plan takes is in no plan, and is dispatched
   only by the overdue rule.
 - The overdue rule runs after the plans' dispatches. Overdue orders go earliest
-  `promised_by` first, then by `order_id`. Idle couriers go lowest `courier_id` first,
+  `promised_by` first, then by `order_id`, the core's own order for its overdue rule. Idle couriers go lowest `courier_id` first,
   and "idle" means holding no order once the plans' dispatches are made. The order's stops
   become the front of that courier's plan.
 

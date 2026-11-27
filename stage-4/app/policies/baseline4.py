@@ -34,7 +34,8 @@ pickup and for dispatching; and a plan rebuilt from the state keeps all three st
    it (`_plans`); `release` reconciles at once.
 3. and 5. `release`, which the core calls after an offline report or an undo, takes the orders
    that left a plan out of every plan and tries each again with `_place`, earliest
-   `promised_by` first. An order `_place` refuses is in no plan: it stays unplanned.
+   `promised_by` first. An order `_place` refuses is in no plan: it stays unplanned. After an
+   undo, the stop taken back goes back to the front of the plan, the rest of it in place.
 4. `_place` passes over offline couriers, and an offline courier's plan keeps only the stops
    of the orders it holds.
 6. `decide` dispatches each order still waiting past its `promised_by` to the idle courier
@@ -300,9 +301,15 @@ class Policy(baseline3.Policy):
             return
         courier = state.couriers[courier_id]
         left = list(order_ids)
+        raw = state.plan.setdefault("plans", {}).get(courier_id)
+        raw = raw if isinstance(raw, list) else []
+        if not courier.offline and courier.route:
+            # an undo: the plan starts with the stop taken back, the rest of it in place
+            taken_back = [courier.route[0]["order_id"], courier.route[0]["action"]]
+            if taken_back not in raw:
+                state.plan["plans"][courier_id] = [taken_back, *raw]
         if courier.offline:
             held = set(courier.order_ids)
-            raw = state.plan.get("plans", {}).get(courier_id) or []
             left += [item[0] for item in raw
                      if isinstance(item, list) and len(item) == 2 and item[0] not in held]
         left = [i for i in dict.fromkeys(left) if i in state.waiting]
