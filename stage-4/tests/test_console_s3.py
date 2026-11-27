@@ -124,8 +124,8 @@ COURIERS = [
     courier("k-done", {"start": 0, "end": 25200}, held=["o-ontime"], status="to_dropoff"),
     courier("k-off", {"start": 0, "end": 25200}),
 ]
-SUMMARY = {"at": AT, "accepted": 6, "delivered": 1, "value": 5000, "restaurant_total": 3000,
-           "courier_total": 1200, "platform_total": 800}
+SUMMARY = {"at": AT, "accepted": 6, "delivered": 1, "cancelled": 0, "value": 5000,
+           "restaurant_total": 3000, "courier_total": 1200, "platform_total": 800}  # stage 4: cancelled
 
 
 def serve_fixed_day(pg):
