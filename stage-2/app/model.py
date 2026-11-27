@@ -39,11 +39,20 @@ def order_value(price: int, promised_by: int, delivered_at: int | None) -> int:
     return -(price // 2)
 
 
-def split(price: int, blocks_travelled: int) -> tuple[int, int, int]:
-    """A delivered order's price split as (restaurant, courier, platform) (spec §9)."""
+def split(price: int, pay: int) -> tuple[int, int, int]:
+    """A delivered order's price split as (restaurant, courier, platform) (spec §9, with
+    stage 2's shared travel: `pay` is the order's share of the legs it was on board for)."""
     restaurant = price * 70 // 100
-    courier = min(600 + 10 * blocks_travelled, price - restaurant)
+    courier = min(600 + pay, price - restaurant)
     return restaurant, courier, price - restaurant - courier
+
+
+PICKUP, DROPOFF = "pickup", "dropoff"
+
+
+def stop(order_id: str, action: str) -> dict:
+    """One stop of a route (stage 2, Routes)."""
+    return {"order_id": order_id, "action": action}
 
 
 @dataclass
@@ -56,19 +65,42 @@ class Restaurant:
 
 @dataclass
 class Courier:  # pylint: disable=too-many-instance-attributes
+    """A courier. It holds `order_ids` (in dispatch order) and makes the stops of `route` in
+    turn; `on_way` is true from a response that leaves it with a route until it reports the
+    route's first stop, and `left_at` is when it left for that stop."""
     courier_id: str
     token: str
     x: int                 # where the courier was at its last report, or its seeded location
     y: int
-    status: str = IDLE
-    order_id: str | None = None
+    capacity: int = 1
+    order_ids: list = field(default_factory=list)
+    route: list = field(default_factory=list)       # [{"order_id", "action"}, ...]
+    on_way: bool = False
+    left_at: int | None = None
     delivered_count: int = 0
 
+    @property
+    def status(self) -> str:
+        """`idle` with an empty route, else what its first stop is for."""
+        if not self.route:
+            return IDLE
+        return TO_PICKUP if self.route[0]["action"] == PICKUP else TO_DROPOFF
+
+    @property
+    def order_id(self) -> str | None:
+        """The first stop's order, or None."""
+        return self.route[0]["order_id"] if self.route else None
+
+    def has_room(self) -> bool:
+        return len(self.order_ids) < self.capacity
+
     def public(self) -> dict:
-        """The courier record of §7."""
+        """The courier record (stage 2, The courier record)."""
         return {"courier_id": self.courier_id, "status": self.status,
                 "location": {"x": self.x, "y": self.y}, "order_id": self.order_id,
-                "delivered_count": self.delivered_count}
+                "delivered_count": self.delivered_count, "capacity": self.capacity,
+                "order_ids": list(self.order_ids),
+                "route": [dict(s) for s in self.route]}
 
 
 @dataclass
@@ -87,6 +119,7 @@ class Order:  # pylint: disable=too-many-instance-attributes
     dispatched_at: int | None = None
     picked_up_at: int | None = None
     delivered_at: int | None = None
+    pay: int = 0           # its share of the legs travelled with it on board, in agorot
 
     def public(self) -> dict:
         """The order object of §6."""
@@ -146,8 +179,8 @@ class State:  # pylint: disable=too-many-instance-attributes
         self.ledger.append(entry)
 
     def idle_couriers(self) -> list:
-        """Idle couriers, by courier_id."""
-        return [c for _, c in sorted(self.couriers.items()) if c.status == IDLE]
+        """Idle couriers (holding no order), by courier_id."""
+        return [c for _, c in sorted(self.couriers.items()) if not c.order_ids]
 
     # -- JSON form ------------------------------------------------------------
     def to_dict(self) -> dict:

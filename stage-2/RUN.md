@@ -31,6 +31,11 @@ PORT=8080 DATA_DIR=./data python -m app.main
 - `app/policies/` — dispatch policies (which orders to accept, which courier carries what).
   `$DISPATCH_POLICY` picks one by module name; `DEFAULT` in `policies/__init__.py` otherwise.
 
+In-process checks of the core and the policies (no service needed):
+`python -m pytest stage-2/tools`. `tools/test_core.py` drives the service with a policy that
+breaks the route rules on purpose; the `batcher` policy (`DISPATCH_POLICY=batcher`) makes
+couriers carry several orders and re-plan their routes, to exercise the core on whole days.
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -52,6 +57,27 @@ Where the spec leaves a case open, the service does this:
 - Idempotency keys are scoped to the caller's token; bodies are compared as parsed JSON.
 - `GET /ledger?after=` must name an order that has a ledger entry, otherwise `422`.
 - JSON booleans and non-integer numbers are wrong types for integer fields (`422`).
-- `/_test/export` returns `{"format": "dispatch-export", "version": 1, "state", "responses",
+- `/_test/export` returns `{"format": "dispatch-export", "version": 2, "state", "responses",
   "checksum"}`; `/_test/import` refuses with `422` any document whose format, version or
   checksum does not match, and changes nothing.
+
+### Capacity and routes (stage 2)
+
+- A courier is **on its way** from the response that leaves it with a non-empty route until
+  it reports that route's first stop; the service keeps this (`on_way`, `left_at`) in the
+  journal and in exports, so the rule survives a restart or an import.
+- The service, not the policy, enforces every route rule. It ignores, without an error, a
+  dispatch to a courier with no room or of an order that is not waiting, and a proposed
+  route that is not exactly the stops of the courier's held orders, puts a dropoff before
+  its pickup, or changes the first stop of a courier on its way. The response to a
+  courier's own report may reorder all of that courier's stops.
+- `routes` in a response lists every courier whose route that response changed, whether by
+  a dispatch, a new route or the overdue-order safety net (invariant 4), in `courier_id`
+  order, each with its whole route as it then stands.
+- The overdue-order safety net (invariant 4) still dispatches only to idle couriers, those
+  holding no order, as invariant 4 is about idle couriers.
+- Shared travel: a leg runs from where the courier is (its starting point, or its last stop)
+  to the stop it reports. Its `10 × blocks` agorot are split among the orders on board when
+  it left, the orders it had picked up and not yet delivered, each getting the floor of
+  the share. A leg with nothing on board pays nothing. At delivery the courier is paid
+  `min(600 + the order's shares, price − restaurant)` and the platform the rest.
