@@ -205,6 +205,11 @@ def test_a_second_pickup_appears_in_the_route_as_second_pickup_o4(svc, page):
     assert nxt.inner_text() == "Next: second pickup o4 at r2"
     assert page.locator('[data-testid="courier-k-three"] .next').inner_text() == "Next: pick up o5 at r1"
     assert lines(nxt) == 1
+    # a narrow screen breaks a route between its stops, never inside one ("second_pickup o5")
+    stops = page.locator('[data-testid="courier-k-three-route"] .stop')
+    assert stops.all_inner_texts() == ["pickup o5", "second_pickup o5", "dropoff o5"]
+    for stop in stops.all():
+        assert lines(stop) == 1
     # the order rows say where each two-restaurant order comes from and how far it is
     assert "From r1 and r2" in row_text(page, "order-o4")
     assert "1 of 2 pickups made" in row_text(page, "order-o4")

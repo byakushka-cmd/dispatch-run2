@@ -198,6 +198,7 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
 .meter i.on { background: var(--accent); }
 .route .next { display: block; font-weight: 600; font-size: 0.85rem; }
 .route .stops { display: block; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; word-break: break-word; }
+.route .stop { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 
 /* ---------- narrow screens ---------- */
 @media (max-width: 720px) {

@@ -488,8 +488,11 @@ function renderOrders(day) {
   if ($("orders-status").value !== status) $("orders-status").value = status;
 }
 
-function routeText(route) {
-  return route.map((stop) => `${stop.action} ${stop.order_id}`).join(" > ");
+// The route as the spec writes it ("pickup o3 > second_pickup o4 > dropoff o3"). Each stop is
+// its own span so that a narrow screen breaks the line between stops, never inside one.
+function routeNodes(route) {
+  return route.flatMap((stop, i) => [i ? " > " : null,
+    el("span", { class: "stop", text: `${stop.action} ${stop.order_id}` })]);
 }
 
 // A courier's shift as a person reads it at the day clock `at`: the hours, and a word for
@@ -569,7 +572,7 @@ function renderCouriers(day) {
         el("span", { "data-testid": `courier-${c.courier_id}-load`, text: `${held}/${c.capacity}` })),
       el("td", { class: "route" },
         el("span", { class: "next", text: next }),
-        el("span", { class: "stops", "data-testid": `courier-${c.courier_id}-route`, text: routeText(c.route) })));
+        el("span", { class: "stops", "data-testid": `courier-${c.courier_id}-route` }, ...routeNodes(c.route))));
   });
   $("couriers").replaceChildren(...rows);
   $("c-all").textContent = String(rows.length);
