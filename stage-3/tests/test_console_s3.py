@@ -191,6 +191,9 @@ def test_attention_puts_late_then_will_be_late_then_due_soon(svc, page):
     assert items[0].startswith("Late o-late late by 10 min"), items[0]
     assert items[1].startswith("Will be late o-risk estimated 5 min late"), items[1]
     assert items[2].startswith("Due soon o-soon due in 5 min"), items[2]
+    # each item on its way says when it is estimated to arrive; one not dispatched does not
+    assert "estimated delivery 07:35:00" in items[0] and "estimated delivery 07:55:00" in items[1]
+    assert "estimated delivery" not in items[2]
     assert page.locator("#n-risk").inner_text() == "1"
     # Neither the booked-for-later order nor the order estimated on time is in the list.
     assert not any("o-booked" in i or "o-ontime" in i for i in items)

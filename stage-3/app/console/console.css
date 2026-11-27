@@ -126,7 +126,7 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 .alert.late summary { background: var(--late-bg); }
 .alert.risk summary { background: var(--risk-bg); }
 .alert.soon summary { background: var(--soon-bg); }
-.badge { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: #fff; }
+.badge { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: #fff; white-space: nowrap; }
 .alert.late .badge { background: var(--late); }
 .alert.risk .badge { background: var(--risk); }
 .alert.soon .badge { background: var(--soon); }
@@ -189,6 +189,9 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
 
 /* ---------- narrow screens ---------- */
 @media (max-width: 720px) {
+  /* an attention item: the badge and the id, then how late, then where it is */
+  .alert summary { grid-template-columns: auto 1fr; }
+  .alert-when { grid-column: 1 / -1; }
   .bar { padding: 12px 14px; position: static; }
   .signin { width: 100%; }
   .signin input { flex: 1 1 100%; min-width: 0; }
