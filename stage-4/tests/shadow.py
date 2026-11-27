@@ -83,7 +83,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
             self.couriers[c["courier_id"]] = {
                 "capacity": c.get("capacity", 1), "held": [], "route": [],
                 "on_way": False, "location": dict(c["location"]), "delivered_count": 0,
-                "token": c["token"], "shift": c.get("shift")}
+                "token": c["token"], "shift": c.get("shift"), "offline": False}
         self.orders: dict = {}
         self.ledger: list = []
         self.at = 0
@@ -91,6 +91,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
         self.batched_responses = 0       # responses naming one courier in several dispatches
         self.reordered = 0               # `routes` items that changed a courier's stop order
         self.history: list = []          # (at, kind, order_id, courier_id) for as_of oracles
+        self.assignments: dict = {}      # stage 4: order_id -> [[at, courier_id or None], ...]
 
     def seed(self, orders: list, couriers: dict, ledger: list, at: int) -> None:
         """Start from a day already under way (an imported stage-1 export): its order
@@ -100,9 +101,10 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
         for o in orders:
             # stage-3 Upgrades: no order of an earlier stage's export is scheduled
             # stage 4: and none of them is from two restaurants
-            # and none of them is cancelled
-            self.orders[o["order_id"]] = {"scheduled_for": None, **SECOND_NONE, "cancelled_at": None,
-                                          **o, "pay": 0}
+            self.orders[o["order_id"]] = {"scheduled_for": None, **SECOND_NONE,
+                                          "cancelled_at": None, **o, "pay": 0}
+            if o["dispatched_at"] is not None:
+                self.assignments[o["order_id"]] = [[o["dispatched_at"], o["courier_id"]]]
         for cid, rec in couriers.items():
             c = self.couriers[cid]
             c.update(location=dict(rec["location"]), delivered_count=rec["delivered_count"])
@@ -125,7 +127,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                 "location": c["location"], "order_id": route[0]["order_id"] if route else None,
                 "delivered_count": c["delivered_count"], "capacity": c["capacity"],
                 "order_ids": list(c["held"]), "route": route, "shift": c["shift"],
-                "offline": False}
+                "offline": c["offline"]}
 
     def summary(self) -> dict:
         done = [o for o in self.orders.values() if o["delivered_at"] is not None]
@@ -137,7 +139,9 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                 "cancelled": 0,                  # stage 4: a shadow day cancels nothing
                 "restaurant_total": sum(e["restaurant"] for e in self.ledger),
                 "courier_total": sum(e["courier"] for e in self.ledger),
-                "platform_total": sum(e["platform"] for e in self.ledger)}
+                "platform_total": sum(e["platform"] for e in self.ledger),
+                "cancelled": sum(o.get("cancelled_at") is not None
+                                 for o in self.orders.values())}
 
     def where(self, stop: tuple) -> dict:
         order = self.orders[stop[0]]
@@ -180,6 +184,9 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
 
     def _report(self, at, courier_id, event, oid):
         c = self.couriers[courier_id]
+        if event == "offline":
+            self._offline(at, courier_id)
+            return
         action = {"picked_up": "pickup", "delivered": "dropoff"}[event]
         assert c["route"] and c["route"][0] == (oid, action), \
             (f"Reports: a report is allowed only for the route's first stop; {courier_id} "
@@ -210,6 +217,19 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                                 "second_restaurant_id": None, "second_restaurant": 0})
             self.history.append((at, "delivered", oid, courier_id))
 
+    def _offline(self, at, courier_id):
+        """stage-4 "Couriers going offline": every order it holds and has picked nothing up
+        for goes back to `placed`, its stops leaving the route; it keeps the rest."""
+        c = self.couriers[courier_id]
+        assert not c["offline"], "Couriers going offline: a second offline is wrong_state"
+        c["offline"], c["on_way"] = True, False
+        for oid in [i for i in c["held"] if self.orders[i]["picked_up_at"] is None]:
+            c["held"].remove(oid)
+            c["route"] = [s for s in c["route"] if s[0] != oid]
+            self.orders[oid].update(courier_id=None, dispatched_at=None)
+            self.assignments[oid].append([at, None])
+            self.history.append((at, "returned", oid, courier_id))
+
     def _dispatches(self, at, dispatches):
         named = [d.get("order_id") for d in dispatches]
         assert len(named) == len(set(named)), f"a response names an order twice: {dispatches}"
@@ -220,9 +240,11 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
             assert cid in self.couriers and oid in self.orders, f"unknown in dispatch {d}"
             c, order = self.couriers[cid], self.orders[oid]
             assert order["courier_id"] is None, f"invariant 3: {oid} was already dispatched"
+            assert not c["offline"], f"Couriers going offline: a dispatch names offline {cid}"
             assert len(c["held"]) < c["capacity"], \
                 f"invariant 3: {cid} holds {len(c['held'])} of {c['capacity']}"
             order.update(courier_id=cid, dispatched_at=at)
+            self.assignments.setdefault(oid, []).append([at, cid])
             c["held"].append(oid)
             c["route"] += [(oid, "pickup"), (oid, "dropoff")]   # added to the end
             per_courier[cid] = per_courier.get(cid, 0) + 1
@@ -266,7 +288,8 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                 want.append((oid, "dropoff"))
             assert sorted(want) == sorted(c["route"]), (cid, want, c["route"])
         overdue = [i for i in self.waiting() if self.orders[i]["promised_by"] < self.at]
-        idle = [cid for cid, c in self.couriers.items() if not c["held"]]
+        idle = [cid for cid, c in self.couriers.items()        # stage 4: not offline
+                if not c["held"] and not c["offline"]]
         assert not (overdue and idle), \
             f"invariant 4: at {self.at} {idle} idle while {overdue} wait past promised_by"
 

@@ -50,13 +50,13 @@ def test_a_stage_1_export_imports_and_answers_as_before(svc):
         # stage-3 Upgrades: no order in an earlier stage's export is scheduled
         got = expect(svc.order(order["order_id"]), 200).json()
         eta = got.pop("eta")
-        # stage 4 Upgrades: and no order in it has a second restaurant
+        # stage 4 Upgrades: and no order in it is cancelled or has a second restaurant
         assert got == {**order, "scheduled_for": None, **SECOND_NONE, "cancelled_at": None}
         # stage-3 Delivery estimates: an estimate only for an order on its way (its value is
         # checked by the world audit in test_s3_upgrade.py)
         on_way = order["status"] in ("dispatched", "picked_up")
         assert (eta is not None) == on_way and (eta is None or isinstance(eta, int)), (order, eta)
-    assert svc.summary() == {**DATA["summary"], "cancelled": 0}    # stage 4 cancelled
+    assert svc.summary() == {**DATA["summary"], "cancelled": 0}     # stage 4 adds cancelled
     # stage 4: each entry gains the second restaurant's fields, null and 0
     assert expect(svc.ledger(), 200).json()["entries"] == [
         {**e, "second_restaurant_id": None, "second_restaurant": 0} for e in DATA["ledger"]]
@@ -78,7 +78,7 @@ def test_upgraded_couriers_have_capacity_one_and_derived_routes(svc):
             route = [{"order_id": oid, "action": "dropoff"}]
         assert rec == {**old, "capacity": 1, "order_ids": [oid] if oid else [], "route": route,
                        "shift": None,           # stage-3 Upgrades: no courier has a shift
-                       "offline": False}        # stage 4: and none is offline
+                       "offline": False}        # stage-4 Upgrades: and none is offline
 
 
 def test_the_upgraded_day_continues_at_stage_2(svc):
@@ -101,7 +101,7 @@ def test_the_upgraded_day_continues_at_stage_2(svc):
     for t in (0, 100, 400, 760, at - 1, at, shadow.at):
         assert expect(svc.summary_as_of(t), 200).json() == past_summary(shadow, t), t
         for oid, order in shadow.orders.items():
-            want = past_order(order, t)
+            want = past_order(order, t, shadow.assignments.get(oid))
             got = svc.order_as_of(oid, t)
             if want is None:
                 expect(got, 404, "not_found")
@@ -115,7 +115,7 @@ def test_an_upgraded_day_survives_its_own_export(svc):
     expect(svc.reset(), 204)
     expect(svc.req("POST", "/_test/import", json=doc, timeout=SLOW_LIMIT), 204)
     replay_all(svc)
-    assert svc.summary() == {**DATA["summary"], "cancelled": 0}    # stage 4 cancelled
+    assert svc.summary() == {**DATA["summary"], "cancelled": 0}     # stage 4 adds cancelled
 
 
 def test_a_tampered_stage_1_export_is_still_refused(svc):
