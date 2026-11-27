@@ -6,7 +6,9 @@ from conftest import C1, R1, R2, U1, U2, expect, travel
 ORDER_KEYS = {"order_id", "customer_id", "restaurant_id", "dropoff", "price", "status",
               "placed_at", "ready_at", "promised_by", "courier_id", "dispatched_at",
               "picked_up_at", "delivered_at"}
-COURIER_KEYS = {"courier_id", "status", "location", "order_id", "delivered_count"}
+# stage-2 "The courier record" adds capacity, order_ids and route to the stage-1 keys.
+COURIER_KEYS = {"courier_id", "status", "location", "order_id", "delivered_count",
+                "capacity", "order_ids", "route"}
 
 
 # -- §6 order record ----------------------------------------------------------
@@ -143,7 +145,8 @@ def test_summary_at_is_highest_accepted(svc):
 def test_courier_record_shape(svc):
     c = expect(svc.courier("c1"), 200).json()
     assert c == {"courier_id": "c1", "status": "idle", "location": C1["location"],
-                 "order_id": None, "delivered_count": 0}
+                 "order_id": None, "delivered_count": 0, "capacity": 1, "order_ids": [],
+                 "route": []}
 
 
 def test_report_refusal_order(svc):
@@ -154,7 +157,8 @@ def test_report_refusal_order(svc):
     # Not this courier's order (idle courier, no order at all).
     expect(svc.report(other, "picked_up", oid, d_at), 409, "wrong_order")
     expect(svc.report(cid, "picked_up", "unknown", d_at), 409, "wrong_order")
-    # Right order, wrong state: delivered while still to_pickup.
+    # Right order, wrong state: delivered while its first stop is the pickup (stage-2
+    # Reports: the reported stop is not the route's first stop).
     expect(svc.report(cid, "delivered", oid, d_at), 409, "wrong_state")
     # Before ready_at.
     if d_at < order["ready_at"]:
@@ -164,7 +168,7 @@ def test_report_refusal_order(svc):
     # At ready_at it works; then picked_up again is wrong_state.
     at = max(d_at, order["ready_at"])
     picked = expect(svc.report(cid, "picked_up", oid, at), 200).json()
-    assert set(picked) == {"courier", "dispatches"}
+    assert set(picked) == {"courier", "dispatches", "routes"}     # stage-2 Reports
     c = picked["courier"]
     assert set(c) == COURIER_KEYS
     assert c["status"] == "to_dropoff" and c["order_id"] == oid
@@ -194,15 +198,17 @@ def test_courier_record_follows_reports(svc):
 # -- §8 dispatches -----------------------------------------------------------------
 
 def _check_dispatches(svc, ds, at):
-    couriers = [d["courier_id"] for d in ds]
+    # stage-2 Routes: "One response may name a courier in several dispatches; it still never
+    # names an order twice." The courier's order_id is its first stop's order, so the
+    # dispatched order is checked in order_ids instead.
     orders = [d["order_id"] for d in ds]
-    assert len(set(couriers)) == len(couriers) and len(set(orders)) == len(orders)
+    assert len(set(orders)) == len(orders)
     for d in ds:
         assert set(d) == {"courier_id", "order_id"}
         o = expect(svc.order(d["order_id"]), 200).json()
         assert o["courier_id"] == d["courier_id"] and o["dispatched_at"] == at
         c = expect(svc.courier(d["courier_id"]), 200).json()
-        assert c["order_id"] == d["order_id"] or o["status"] == "delivered"
+        assert d["order_id"] in c["order_ids"] or o["status"] == "delivered"
 
 
 def test_dispatch_takes_effect_at_request_at(svc):
@@ -260,7 +266,10 @@ def test_courier_freed_by_delivery_can_be_dispatched_in_same_response(svc):
     done = expect(svc.report(cid, "delivered", first["order_id"], picked + 200), 200).json()
     mine = [d for d in done["dispatches"] if d["courier_id"] == cid]
     if mine:
+        # stage-2: it holds only what this response dispatched, so its first stop is one of
+        # those orders' pickups, whatever order `routes` puts them in.
         assert done["courier"]["status"] == "to_pickup"
-        assert done["courier"]["order_id"] == mine[0]["order_id"]
+        assert done["courier"]["order_id"] in [d["order_id"] for d in mine]
+        assert done["courier"]["order_ids"] == [d["order_id"] for d in mine]
     else:
         assert done["courier"]["status"] == "idle" and done["courier"]["order_id"] is None

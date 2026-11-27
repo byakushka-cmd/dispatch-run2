@@ -1,4 +1,7 @@
-"""Contract suite for the stage-1 Dispatch service, written from the specification.
+"""Contract suite for the stage-2 Dispatch service, written from stage-1.md and stage-2.md.
+
+The stage-1 tests (test_<area>.py) still apply, adapted only where stage-2.md replaces the
+stage-1 text; the stage-2 sections are tested in test_s2_<area>.py.
 
 Every test talks to a running service over HTTP only. Point it at one with
 
@@ -120,6 +123,15 @@ class Service:
 
     def summary(self):
         return expect(self.req("GET", "/summary", token=OPS), 200).json()
+
+    def couriers(self, token=OPS):
+        return self.req("GET", "/couriers", token=token)
+
+    def order_as_of(self, order_id, as_of, token=OPS):
+        return self.req("GET", f"/orders/{order_id}", token=token, params={"as_of": as_of})
+
+    def summary_as_of(self, as_of, token=OPS):
+        return self.req("GET", "/summary", token=token, params={"as_of": as_of})
 
     def ledger(self, **params):
         return self.req("GET", "/ledger", token=OPS, params=params or None)
