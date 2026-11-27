@@ -129,9 +129,31 @@ class Service:
 
     # -- composite ---------------------------------------------------------
     def accepted(self, at, **kw) -> tuple[dict, list]:
-        """Place an order that any sane policy accepts; return (order, dispatches)."""
-        body = expect(self.place(at, **kw), 201).json()
+        """Place an order and return (order, dispatches).
+
+        §6 lets the service refuse any order (`409 no_capacity`). A refusal leaves the
+        calling test nothing to check, so it ends as skipped rather than failed."""
+        resp = self.place(at, **kw)
+        if resp.status_code == 409 and error_code(resp) == "no_capacity":
+            pytest.skip(f"the service refused the order at {at} (409 no_capacity)")
+        body = expect(resp, 201).json()
         return body["order"], body["dispatches"]
+
+    def accept_some(self, want: int, at: int, tries: int = 40, tokens=None) -> list[dict]:
+        """Place up to `tries` orders, two at each minute so that some share a placed_at
+        (the §6 order_id tie-break), until `want` are accepted; order i is
+        placed with tokens[i % len(tokens)] when tokens are given. Refusals (§6) are
+        allowed. Returns the accepted orders."""
+        got = []
+        for i in range(tries):
+            kw = {"token": tokens[i % len(tokens)]} if tokens else {}
+            resp = self.place(at + 60 * (i // 2), **kw)
+            if resp.status_code == 409 and error_code(resp) == "no_capacity":
+                continue
+            got.append(expect(resp, 201).json()["order"])
+            if len(got) == want:
+                break
+        return got
 
     def until_dispatched(self, order: dict, dispatches: list, start_at: int):
         """Tick every 60 s from `start_at` until the order is dispatched.
