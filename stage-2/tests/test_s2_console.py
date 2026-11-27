@@ -6,11 +6,12 @@ DISPATCH_SHOTS=<folder> it also keeps a screenshot of each state at 375 and 1280
 """
 import os
 import re
+import time
 
 import pytest
 
-from conftest import BASE_URL, C1, OPS, U1, expect, town_body
-from shadow import busy_orders, mixed_town
+from conftest import BASE_URL, C1, OPS, R1, R2, U1, expect, town_body
+from shadow import Driver, busy_orders, mixed_town
 
 pytestmark = pytest.mark.skipif(os.environ.get("DISPATCH_BROWSER") != "1",
                                 reason="set DISPATCH_BROWSER=1")
@@ -84,29 +85,41 @@ def wait_for_day(pg):
     pg.wait_for_load_state("networkidle")
 
 
-def busy_day(svc, n=70):
-    """A day with orders in every status, some late, and > 50 orders in all."""
-    body = mixed_town((1, 2, 3, 4))
+def busy_day(svc, n=100):
+    """A day played part way (orders placed, couriers reporting their stops), then left for
+    ten minutes: orders in every status, some late. With n=100 more than 50 are accepted, so
+    that the list's first-50 rule is shown."""
+    body = mixed_town((1, 2, 3, 4) * 4)
+    body["couriers"] = [{**c, "location": dict((R1 if i % 2 else R2)["location"])}
+                        for i, c in enumerate(body["couriers"])]
     expect(svc.reset(body), 204)
-    for spec in busy_orders(n, every=20):
-        svc.place(spec[0], restaurant_id=spec[1], dropoff=spec[2], price=spec[3],
-                  token=spec[4])
-    at = 100 + 20 * n
-    listed = expect(svc.couriers(), 200).json()["couriers"]
-    for c in listed:             # one stop made by each courier: some picked up, one delivered
-        if c["route"] and c["route"][0]["action"] == "pickup":
-            oid = c["route"][0]["order_id"]
-            ready = expect(svc.order(oid), 200).json()["ready_at"]
-            at = max(at, ready)
-            svc.report(c["courier_id"], "picked_up", oid, at,
-                       token=next(x["token"] for x in body["couriers"]
-                                  if x["courier_id"] == c["courier_id"]))
-    expect(svc.tick(at + 3000), 200)
+    orders = [(at, rid, drop, 15000, tok) for at, rid, drop, _p, tok in busy_orders(n, every=20)]
+    stop = orders[-1][0]
+    Driver(svc, body, orders).play(stop_at=stop)
+    expect(svc.tick(stop + 600), 200)
+    if n >= 100:
+        listed = expect(svc.req("GET", "/orders", token=OPS, params={"limit": 200}), 200)
+        statuses = {o["status"] for o in listed.json()["orders"]}
+        assert svc.summary()["accepted"] > 50, svc.summary()
+        assert statuses == set(STATUSES[1:]), statuses
     return body
 
 
-def check_day(pg, svc, status=""):
-    """Everything the table fixes, against the API."""
+def check_day(pg, svc, status="", within=5.0):
+    """Everything the table fixes, against the API. The page reads the API on its own time
+    (after open, a filter change or refresh), so this waits up to `within` seconds for the
+    page to match before it fails; a page that shows anything else then fails."""
+    deadline = time.monotonic() + within
+    while True:
+        try:
+            return _check_day(pg, svc, status)
+        except AssertionError:
+            if time.monotonic() >= deadline:
+                raise
+            pg.wait_for_timeout(100)
+
+
+def _check_day(pg, svc, status):
     summary = svc.summary()
     for field in ("at", "accepted", "delivered", "value"):
         got = text(pg, f"summary-{field}")
@@ -191,7 +204,7 @@ def test_the_status_filter_shows_the_matching_orders(svc, page):
         page.wait_for_load_state("networkidle")
         check_day(page, svc, status)
     select.select_option("placed")
-    page.wait_for_load_state("networkidle")
+    check_day(page, svc, "placed")
     shot(page, "5-filter-placed")
 
 
