@@ -39,6 +39,16 @@ In-process checks of the core and the policies (no service needed):
 breaks the route rules on purpose; the `batcher` policy (`DISPATCH_POLICY=batcher`) makes
 couriers carry several orders and re-plan their routes, to exercise the core on whole days.
 
+Tests over HTTP: `DISPATCH_URL=http://localhost:8080 python -m pytest stage-3/tests`. The
+stage-3 ones are `tests/test_s3_*.py`. Most of them start their own service from this folder
+on a free port with `DISPATCH_POLICY=scripted3_policy:Policy` (`tests/scripted3_policy.py`,
+whose `DISPATCH_SCRIPT` makes dispatches at known times), so every expected time is worked
+out by hand from the spec. `DISPATCH_WORLD` (the kickoff's `challenges/dispatch/test`)
+adds whole stage-3 days with the shipped simulator's audit (`test_s3_day.py`), and
+`DISPATCH_CONTAINER` a kill in the middle of one. `DISPATCH_STAGE1_URL` and
+`DISPATCH_STAGE2_URL` (running closed stage-1 and stage-2 services) add days moved to this
+service half-way by their export (`test_s3_upgrade.py`).
+
 ## Configuration
 
 | Variable | Default | Meaning |
