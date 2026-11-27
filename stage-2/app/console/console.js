@@ -230,6 +230,7 @@ function render(day) {
   $("delivered-main").textContent = countFormat.format(s.delivered);
   $("delivered-share").textContent = s.accepted ? ` · ${share}% of accepted` : "";
   $("value-main").textContent = shekels(s.value);
+  $("value-main").classList.toggle("negative", s.value < 0);
   $("split").textContent = `Paid out so far: restaurants ${shekels(s.restaurant_total)}, `
     + `couriers ${shekels(s.courier_total)}, platform ${shekels(s.platform_total)}.`;
   $("read-at").textContent = `Day as of ${clock(s.at)} · read at `
@@ -262,9 +263,9 @@ function renderAlerts(day) {
   list.replaceChildren(...shown.map((o) => alertItem(o, at)));
   const empty = $("alerts-empty");
   empty.hidden = chosen.length > 0;
-  empty.textContent = items.length === 0
-    ? "Nothing needs attention: every undelivered order is more than 10 minutes from its promised time."
-    : "None of this kind right now.";
+  if (day.open.length === 0) empty.textContent = "Nothing needs attention: no order is waiting or on its way.";
+  else if (items.length === 0) empty.textContent = "Nothing needs attention: every undelivered order is more than 10 minutes from its promised time.";
+  else empty.textContent = "None of this kind right now.";
   const more = $("alerts-more");
   more.hidden = chosen.length <= ALERTS_SHOWN;
   more.textContent = view.alertsAll ? "Show fewer" : `Show all ${chosen.length}`;

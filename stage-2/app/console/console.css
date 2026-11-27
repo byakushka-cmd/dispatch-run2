@@ -88,6 +88,7 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 }
 .kpi-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .kpi-main { font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi-main.negative { color: var(--late); }
 .kpi-main small { font-size: 0.95rem; font-weight: 500; color: var(--muted); }
 .kpi-raw { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .split { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 0.85rem; }
