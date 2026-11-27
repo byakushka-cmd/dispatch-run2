@@ -1,0 +1,179 @@
+# Dispatch service — stage 3
+
+Build and start (no manual setup; the service listens on `$PORT`, default 8080):
+
+```sh
+docker build -t dispatch-stage-3 .
+docker run --rm -e PORT=8080 -p 8080:8080 dispatch-stage-3
+```
+
+`GET /health` answers `200 {"status": "ok"}` once the service is ready. The operations
+console is at `http://localhost:8080/console` (it asks for the ops token).
+
+Without Docker (Python 3.12, standard library only):
+
+```sh
+PORT=8080 DATA_DIR=./data python -m app.main
+```
+
+## Layout
+
+- `app/server.py` — HTTP/1.1 front end (one thread per connection).
+- `app/service.py` — every endpoint; requests run one at a time under a single lock, with
+  checks in the spec's order (token, permission, path ids, body, idempotency key,
+  stale time, state).
+- `app/console/` — the operations console: a static page and script served at `/console`.
+- `app/past.py` — reading the day as it stood earlier (`as_of`).
+- `app/model.py` — the state and the spec's arithmetic (travel, value, split). Every travel
+  time goes through `State.travel(ax, ay, bx, by, t)`, which uses the traffic rate in force
+  at `t`, the moment the courier leaves (stage 3).
+- `app/eta.py` — delivery estimates (stage 3): an order's `eta`.
+- `app/store.py` — durability: an fsynced append-only journal written before each response,
+  compacted into a snapshot at start-up, reset and import. State lives in `$DATA_DIR`
+  (`/data` in the image) and survives a container restart, including `SIGKILL`.
+- `app/policies/` — dispatch policies (which orders to accept, which courier carries what).
+  `$DISPATCH_POLICY` picks one by module name; `DEFAULT` in `policies/__init__.py` otherwise.
+
+In-process checks of the core and the policies (no service needed):
+`python -m pytest stage-3/tools`. `tools/test_core.py` drives the service with a policy that
+breaks the route rules on purpose; the `batcher` policy (`DISPATCH_POLICY=batcher`) makes
+couriers carry several orders and re-plan their routes, to exercise the core on whole days.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | 8080 | listening port |
+| `DATA_DIR` | `/data` in the image, `./data` otherwise | where state is kept |
+| `DISPATCH_POLICY` | `DEFAULT` in `app/policies/__init__.py` | policy module name |
+
+## Recorded readings of the spec
+
+Where the spec leaves a case open, the service does this:
+
+- Ticks are refused with `409 stale_time` like every other request that carries `at`.
+- Checks run in the order token → permission → path ids → body → `Idempotency-Key` → repeat
+  → `stale_time` → state. Only responses produced after the repeat check are stored for
+  replay; `401`, `403`, `404` and `422` are not.
+- Permission is checked before path ids: a courier reading or reporting for any courier id
+  other than its own gets `403`, whether that id exists or not.
+- Idempotency keys are scoped to the caller's token; bodies are compared as parsed JSON.
+- `GET /ledger?after=` must name an order that has a ledger entry, otherwise `422`.
+- JSON booleans and non-integer numbers are wrong types for integer fields (`422`).
+- `/_test/export` returns `{"format": "dispatch-export", "version": 2, "state", "responses",
+  "checksum"}`; `/_test/import` refuses with `422` any document whose format, version or
+  checksum does not match, and changes nothing.
+
+### Capacity and routes (stage 2)
+
+- A courier is **on its way** from the response that leaves it with a non-empty route until
+  it reports that route's first stop; the service keeps this (`on_way`, `left_at`) in the
+  journal and in exports, so the rule survives a restart or an import.
+- The service, not the policy, enforces every route rule. It ignores, without an error, a
+  dispatch to a courier with no room or of an order that is not waiting, and a proposed
+  route that is not exactly the stops of the courier's held orders, puts a dropoff before
+  its pickup, or changes the first stop of a courier on its way. The response to a
+  courier's own report may reorder all of that courier's stops.
+- `routes` in a response lists every courier whose route that response changed, whether by
+  a dispatch, a new route or the overdue-order safety net (invariant 4), in `courier_id`
+  order, each with its whole route as it then stands.
+- The overdue-order safety net (invariant 4) still dispatches only to idle couriers, those
+  holding no order, as invariant 4 is about idle couriers.
+- Shared travel: a leg runs from where the courier is (its starting point, or its last stop)
+  to the stop it reports. Its `10 × blocks` agorot are split among the orders on board when
+  it left, the orders it had picked up and not yet delivered, each getting the floor of
+  the share. A leg with nothing on board pays nothing. At delivery the courier is paid
+  `min(600 + the order's shares, price − restaurant)` and the platform the rest.
+
+### Reading the past and upgrades (stage 2)
+
+- `as_of` on `GET /orders/{order_id}` and `GET /summary` is ASCII decimal digits only
+  (leading zeros allowed, as for `limit`), from 0 to the highest accepted `at`, given once.
+  An empty, signed, fractional, non-ASCII-digit, too large or repeated `as_of` is
+  `422 validation_failed`, checked after the caller, permission and order id. After a
+  reset the highest accepted `at` is 0, so `as_of=0` is valid.
+- "At or before `as_of`" includes what happened at the `as_of` second itself. An order
+  placed at `as_of` is shown; one placed later is `404`.
+- The past is worked out from each order's own times (`placed_at`, `dispatched_at`,
+  `picked_up_at`, `delivered_at`) and its ledger entry, which never change once set; no
+  event log is kept, so `as_of` reads survive restarts, exports and imports with the state
+  (`app/past.py`).
+- `POST /_test/import` also takes a stage-1 export (`"version": 1`). Every courier gets
+  capacity 1. A courier holding an order is on its way to that order's next stop: its route
+  is the order's remaining stops (pickup and dropoff, or dropoff), and it left when the
+  order was dispatched or picked up. A delivered order's travel share is what stage 1 paid
+  (`10 × blocks`, restaurant to drop-off); an undelivered one starts at 0, its one leg
+  still to go carrying it alone. The stage-1 policy's memory (`plan`) is not carried over:
+  the stage-2 policy plans again from the orders and couriers. Stored responses are kept as
+  they were, so a repeat of a stage-1 request returns the stage-1 bytes, with no `routes`.
+
+### The operations console (stage 2)
+
+- `GET /console` and its files (`/console/console.js`, `/console/console.css`) are served
+  without a token: the page asks for the ops token itself and sends it as a bearer token to
+  `GET /summary`, `GET /couriers` and `GET /orders`. Nothing comes from any other host.
+- "The token is not the ops token" is any `401` or `403` answer (an unknown token, or a
+  courier's or customer's token). Then `console-error` shows and the whole day is taken off
+  the page, including after an earlier successful open.
+- Any other failure (the service unreachable, a `5xx`) is not `console-error`: a read is
+  tried once more, then a notice says what failed, and the last day read stays on screen.
+- The page also reads every undelivered order (paged by status) to list those late or due
+  within 10 minutes, most urgent first; the `orders` rows stay exactly the first 50 of
+  `GET /orders` with the chosen status.
+
+### The stage-2 starting policy (`DISPATCH_POLICY=baseline2`)
+
+`app/policies/baseline2.py` is the spec's stage-2 starting policy, the zero mark of the
+day's value; `tools/bench.py` plays the same fresh days against it and another policy and
+prints value, ceiling and score per day. Where its text leaves a choice open, it does this:
+
+- A plan's timeline starts now at the courier's location, except for a courier on its way:
+  it left `left_at` from its location for its route's first stop, and reaches it
+  `travel_seconds` later. At a pickup the courier waits until `ready_at`.
+- "Leave for an order's pickup" is the moment the courier leaves the stop before it, after
+  any wait there (or now, from where it is). A courier on its way has already left for its
+  first stop, so that stop is not checked against this rule.
+- The plan includes the orders the courier holds, so their worth counts in the plan's value
+  and the impossibility rules apply to them too. The value before an insertion is the
+  current plan's, worked out even if that plan has become impossible.
+- "Orders on board" are those picked up and not yet delivered; capacity limits them, while
+  dispatching needs room among the orders held.
+- "The planned orders whose pickups come first in its plan": the undispatched orders of the
+  plan in the order of their pickups, as many as the courier has room for.
+- A plan that no longer fits its route (after a report, or a dispatch made by the
+  overdue-order safety net) is rebuilt as the route followed by its still-waiting planned
+  orders, each pickup then dropoff, in plan order.
+
+### The stage-2 default policy (`planner2`)
+
+`app/policies/planner2.py` is the default (no `DISPATCH_POLICY` set). It keeps the starting
+policy's plans of stops, its rules for an impossible plan and its placement (where the plan's
+value rises most; lowest `courier_id`, then the earliest positions, on a tie), and differs in
+five ways:
+
+- Late binding: a planned order is dispatched only when its courier must leave for the pickup
+  now (an idle courier leaving at the next tick would arrive after `ready_at`, or the courier
+  already holds orders and is not on its way). Until then the order may still move to
+  another plan.
+- Re-planning: once a minute, up to 50 undispatched orders of plans that deliver late move to
+  the place in another plan that raises the planned value by at least 100 agorot.
+- Admission: an order is accepted if its best place raises a plan's value by at least a
+  quarter of its price, and the rise also pays for the courier time it adds, priced by the
+  share of couriers whose plans run more than 30 minutes ahead (cubed, 12 agorot a second
+  when all are). An idle courier with an empty plan is never refused on price.
+- Orphans: a waiting order no plan holds (after an upgrade import) is placed again.
+- Pulling: an idle courier with an empty plan takes an undispatched order off a plan that
+  runs more than 30 minutes ahead, when the planned value does not fall.
+
+Everything it keeps is in `state.plan`, so it is journaled, restored and exported.
+`tools/bench.py` compares it with `baseline2` on fresh days: run one service with
+`DISPATCH_POLICY=baseline2` as the `baseline` target and one without it as the candidate.
+
+## Stage 3
+
+`stage-3/` started as a copy of the closed `stage-2/`. The state now carries the stage-3 data:
+the traffic table (20 seconds a block all day without one), each courier's `shift` and the
+`at` of its previous accepted report, and each order's `scheduled_for`. The export document is
+version 3. An import also takes a stage-1 (version 1) or stage-2 (version 2) document: no
+order is scheduled, no courier has a shift, a block takes 20 seconds all day, and a courier's
+previous report is its latest pickup or delivery.
