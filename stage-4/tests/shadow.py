@@ -29,6 +29,10 @@ def blocks(a: dict, b: dict) -> int:
     return abs(a["x"] - b["x"]) + abs(a["y"] - b["y"])
 
 
+# stage 4, Two-restaurant orders: the order object's fields for an order from one restaurant
+SECOND_NONE = {"second_restaurant_id": None, "second_ready_at": None, "second_picked_up_at": None}
+
+
 def split(price: int, pay: int) -> dict:
     """stage-1 §9 with the stage-2 courier part: min(600 + pay, price - restaurant)."""
     restaurant = price * 70 // 100
@@ -95,7 +99,8 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
         self.at = at
         for o in orders:
             # stage-3 Upgrades: no order of an earlier stage's export is scheduled
-            self.orders[o["order_id"]] = {"scheduled_for": None, **o, "pay": 0}
+            # stage 4: and none of them is from two restaurants
+            self.orders[o["order_id"]] = {"scheduled_for": None, **SECOND_NONE, **o, "pay": 0}
         for cid, rec in couriers.items():
             c = self.couriers[cid]
             c.update(location=dict(rec["location"]), delivered_count=rec["delivered_count"])
@@ -196,7 +201,9 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
             c["delivered_count"] += 1
             self.ledger.append({"order_id": oid, "courier_id": courier_id,
                                 "restaurant_id": order["restaurant_id"],
-                                "price": order["price"], **split(order["price"], order["pay"])})
+                                "price": order["price"], **split(order["price"], order["pay"]),
+                                # stage 4: an order from one restaurant
+                                "second_restaurant_id": None, "second_restaurant": 0})
             self.history.append((at, "delivered", oid, courier_id))
 
     def _dispatches(self, at, dispatches):

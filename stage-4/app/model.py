@@ -55,8 +55,18 @@ def split(price: int, pay: int) -> tuple[int, int, int]:
     return restaurant, courier, price - restaurant - courier
 
 
+def split_two(price: int, pay: int) -> tuple[int, int, int, int]:
+    """Stage 4, Two-restaurant orders: (restaurant, second_restaurant, courier, platform).
+    The restaurants' part of `split` is shared, the second restaurant taking half of it
+    rounded down; the courier's and the platform's parts are as for one restaurant."""
+    restaurants, courier, platform = split(price, pay)
+    second = restaurants // 2
+    return restaurants - second, second, courier, platform
+
+
 PICKUP, DROPOFF = "pickup", "dropoff"
 SECOND_PICKUP = "second_pickup"         # stage 4, Two-restaurant orders
+PICKUPS = (PICKUP, SECOND_PICKUP)       # either kind of pickup
 
 
 def stop(order_id: str, action: str) -> dict:
@@ -115,7 +125,7 @@ class Courier:  # pylint: disable=too-many-instance-attributes
         """`idle` with an empty route, else what its first stop is for."""
         if not self.route:
             return IDLE
-        return TO_PICKUP if self.route[0]["action"] == PICKUP else TO_DROPOFF
+        return TO_PICKUP if self.route[0]["action"] in PICKUPS else TO_DROPOFF
 
     @property
     def order_id(self) -> str | None:
@@ -162,14 +172,32 @@ class Order:  # pylint: disable=too-many-instance-attributes
     assignments: list = field(default_factory=list)
 
     def public(self) -> dict:
-        """The order object of §6 (stage 3 adds `scheduled_for`)."""
+        """The order object of §6 (stage 3 adds `scheduled_for`; stage 4 the second
+        restaurant's fields)."""
         return {"order_id": self.order_id, "customer_id": self.customer_id,
                 "restaurant_id": self.restaurant_id, "dropoff": {"x": self.dx, "y": self.dy},
                 "price": self.price, "status": self.status, "placed_at": self.placed_at,
                 "ready_at": self.ready_at, "promised_by": self.promised_by,
                 "courier_id": self.courier_id, "dispatched_at": self.dispatched_at,
                 "picked_up_at": self.picked_up_at, "delivered_at": self.delivered_at,
-                "scheduled_for": self.scheduled_for}
+                "scheduled_for": self.scheduled_for,
+                "second_restaurant_id": self.second_restaurant_id,
+                "second_ready_at": self.second_ready_at,
+                "second_picked_up_at": self.second_picked_up_at}
+
+    def pickups(self) -> tuple:
+        """The pickup stops the order needs: one, or two from two restaurants (stage 4)."""
+        return (PICKUP,) if self.second_restaurant_id is None else PICKUPS
+
+    def aboard(self) -> bool:
+        """On board: from its first pickup, either one, until delivered (stage 4, Money)."""
+        return self.delivered_at is None and (
+            self.picked_up_at is not None or self.second_picked_up_at is not None)
+
+    def both_picked_up(self) -> bool:
+        """Every pickup the order needs has been reported (stage 4, Status)."""
+        return self.picked_up_at is not None and (
+            self.second_restaurant_id is None or self.second_picked_up_at is not None)
 
 
 @dataclass

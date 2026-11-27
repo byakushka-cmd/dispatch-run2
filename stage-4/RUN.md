@@ -352,3 +352,37 @@ stage-4 work builds on, and it changes no answer:
   tag is added. An import takes a version-3 document with or without them: without them
   (a stage-3 service's export), no order is cancelled or from two restaurants, an order's
   `assignments` is its one dispatch, and no courier is offline or has a report to undo.
+
+### Two-restaurant orders (stage 4)
+
+An order may name a `second_restaurant_id`: a known restaurant other than `restaurant_id`.
+Anything else, `null` included, is `422 validation_failed`. The order object, and with it
+every read, now carries `second_restaurant_id`, `second_ready_at` and `second_picked_up_at`,
+null for an order from one restaurant.
+
+- **The promise.** Both legs use the rate in force at `ready`, the later of the two ready
+  times: `ready + travel(first, second, ready) + travel(second, dropoff, ready) + 900`.
+  A scheduled order's earliest `scheduled_for` follows from the first restaurant alone,
+  and both restaurants have it ready at `scheduled_for`.
+- **Stops.** A dispatch adds `pickup`, `second_pickup`, `dropoff`. A route a policy proposes
+  is taken only if it holds exactly the stops still to be made, and each dropoff comes after
+  every pickup of its order still to be made. The two pickups may come in either order.
+- **Reports.** `second_picked_up` is refused like `picked_up`: `stale_time` (stage 3's late
+  report rules, including "before the order was dispatched"), `wrong_order`, `wrong_state`
+  when it is not the first stop (always so for an order from one restaurant), and
+  `not_ready` before `second_ready_at`. The courier is then at the second restaurant.
+- **Status.** The order stays `dispatched` until both pickups are reported, and a courier
+  whose first stop is either pickup is `to_pickup`. A read of the past applies the same rule
+  to what had been reported by `as_of`.
+- **Money.** The order is on board from its first pickup, either one, so it shares the legs
+  from there. The restaurants' 70% is split, the second restaurant getting half rounded
+  down. Every ledger entry carries `second_restaurant_id` and `second_restaurant` (null and 0
+  for one restaurant), and `restaurant_total` adds both parts. A ledger entry imported from
+  a stage-1, -2 or -3 document gets null and 0.
+- **Capacity (reading).** The spec counts a courier's capacity in orders. A two-restaurant
+  order is one order: it takes one place from its dispatch to its dropoff, as any order
+  does.
+- **The starting policies of stages 1 to 3** plan an order as one pickup and one dropoff.
+  For a two-restaurant order, the core adds the three stops at dispatch and refuses any
+  proposed route that drops the second pickup, so the courier makes them in that order.
+  Planning both pickups is the stage-4 policies' job.

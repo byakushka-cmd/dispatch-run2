@@ -18,7 +18,8 @@ def test_split_and_ledger_entry(svc):
     page = expect(svc.ledger(), 200).json()
     assert set(page) == {"entries", "has_more"} and page["has_more"] is False
     want = {"order_id": oid, "courier_id": cid, "restaurant_id": "r1", "price": 9900,
-            **split(9900, R1["location"], drop)}
+            **split(9900, R1["location"], drop),
+            "second_restaurant_id": None, "second_restaurant": 0}     # stage 4: from one restaurant
     assert page["entries"] == [want]
     e = page["entries"][0]
     assert e["restaurant"] + e["courier"] + e["platform"] == 9900
