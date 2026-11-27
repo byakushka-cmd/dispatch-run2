@@ -71,10 +71,11 @@
         <div class="chips" role="group" aria-label="Show">
           <button type="button" class="chip" data-kind="all" aria-pressed="true">All <b id="n-all">0</b></button>
           <button type="button" class="chip late" data-kind="late" aria-pressed="false">Late <b id="n-late">0</b></button>
+          <button type="button" class="chip risk" data-kind="risk" aria-pressed="false">Will be late <b id="n-risk">0</b></button>
           <button type="button" class="chip soon" data-kind="soon" aria-pressed="false">Due within 10 min <b id="n-soon">0</b></button>
         </div>
       </div>
-      <p class="hint">Undelivered orders whose promised time has passed or comes within 10 minutes, most urgent first. Select one for its details.</p>
+      <p class="hint">Undelivered orders that are late, that are estimated to arrive after their promised time, or that are due within 10 minutes, most urgent first. Orders booked for later appear when they are due. Select one for its details.</p>
       <ol class="alerts" id="alerts"></ol>
       <p class="empty" id="alerts-empty" hidden></p>
       <button type="button" class="more" id="alerts-more" hidden></button>
@@ -96,7 +97,7 @@
       <p class="hint" id="orders-note"></p>
       <div class="table-wrap">
         <table class="grid orders">
-          <thead><tr><th>Order</th><th>Status</th><th>Courier</th><th>Promised by</th><th>Price</th></tr></thead>
+          <thead><tr><th>Order</th><th>Status</th><th>Courier</th><th>Promised by · estimate</th><th>Price</th></tr></thead>
           <tbody data-testid="orders" id="orders"></tbody>
         </table>
       </div>
@@ -111,11 +112,12 @@
           <button type="button" class="chip" data-show="idle" aria-pressed="false">Idle <b id="c-idle">0</b></button>
           <button type="button" class="chip" data-show="busy" aria-pressed="false">Working <b id="c-busy">0</b></button>
           <button type="button" class="chip" data-show="full" aria-pressed="false">Full <b id="c-full">0</b></button>
+          <button type="button" class="chip" data-show="off" aria-pressed="false">Off shift <b id="c-off">0</b></button>
         </div>
       </div>
       <div class="table-wrap tall">
         <table class="grid couriers">
-          <thead><tr><th>Courier</th><th>Status</th><th>Load</th><th>Route: stops still to make</th></tr></thead>
+          <thead><tr><th>Courier</th><th>Status</th><th>Shift</th><th>Load</th><th>Route: stops still to make</th></tr></thead>
           <tbody data-testid="couriers" id="couriers"></tbody>
         </table>
       </div>
