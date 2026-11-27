@@ -141,6 +141,7 @@ Where the spec leaves a case open, the service does this:
 - The attention list has three kinds, most urgent first: Late (`promised_by` has passed,
   longest overdue first), Will be late (`eta` after `promised_by`, earliest promise first)
   and Due within 10 min. An order booked for later is not listed until one of these holds.
+  An item whose order has an `eta` also says when it is estimated to arrive.
 
 ### The stage-2 starting policy (`DISPATCH_POLICY=baseline2`)
 
