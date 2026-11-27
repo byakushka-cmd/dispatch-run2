@@ -249,6 +249,16 @@ def test_a_courier_id_stays_on_one_line_and_one_order_is_singular(svc, page):
     for row in ("o-late", "o-risk", "o-ontime"):
         lines = tid(page, f"order-{row}-courier").evaluate("e => e.getClientRects().length")
         assert lines == 1, (row, lines)
+    couriers = page.locator("#alerts .alert-courier")
+    assert couriers.count() >= 2
+    for i in range(couriers.count()):
+        item = couriers.nth(i)
+        assert item.evaluate("e => e.getClientRects().length") == 1, item.inner_text()
+    verdicts = page.locator("#orders .eta-verdict")
+    assert verdicts.count() >= 2
+    for i in range(verdicts.count()):
+        item = verdicts.nth(i)
+        assert item.evaluate("e => e.getClientRects().length") == 1, item.inner_text()
     delivered = " ".join(page.locator(".kpi-raw").nth(2).inner_text().split())
     assert delivered.startswith("1 order ·"), delivered
     assert text(page, "summary-delivered") == "1"
