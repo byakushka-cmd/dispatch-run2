@@ -51,8 +51,10 @@ def test_a_dispatch_is_recorded_in_the_order_history_and_survives_an_export(tmp_
     assert order.assignments == [[0, "c1"]]
     assert [order.cancelled_at, order.second_restaurant_id, order.second_ready_at,
             order.second_picked_up_at] == [None] * 4
+    # stage 4, Undoing a report: what the pickup changed, so an undo can put it back
     assert (svc.state.couriers["c1"].offline, svc.state.couriers["c1"].last_report) \
-        == (False, None)
+        == (False, {"order_id": "o000001", "event": "picked_up", "at": 700, "x": 90, "y": 100,
+                    "count": 0, "index": 0, "dispatched": [], "pays": {}})
     again = Service(str(tmp_path / "day"), "greedy")
     assert again.state.orders["o000001"].assignments == [[0, "c1"]]
     exported = call(svc, "GET", "/_test/export")[1]
@@ -86,7 +88,10 @@ def test_a_stage_3_document_imports_with_the_stage_4_fields_defaulted(tmp_path):
     exported = call(svc, "GET", "/_test/export")[1]
     other = Service(str(tmp_path / "other"), "greedy")
     assert call(other, "POST", "/_test/import", body=strip(exported))[0] == 204
-    assert call(other, "GET", "/_test/export")[1]["state"] == exported["state"]
+    # an earlier stage's document carries no last report to take back (reading E6 is T8's)
+    want = {**exported["state"], "couriers": [{**c, "last_report": None}
+                                              for c in exported["state"]["couriers"]]}
+    assert call(other, "GET", "/_test/export")[1]["state"] == want
     assert other.state.orders["o000001"].assignments == [[0, "c1"]]
     assert other.state.orders["o000002"].assignments == []
 

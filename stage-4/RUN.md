@@ -375,6 +375,33 @@ stage-4 work builds on, and it changes no answer:
   stage-3 policies do not know couriers can go offline: the core passes over what they plan
   for one, and the stage-4 policies plan around it.
 
+### Undoing a report
+
+- An `undo` report needs `order_id` (a string) and `at`, nothing else (`422` otherwise).
+  Then the key, then `409 stale_time` for an `at` below the highest accepted one (an undo is
+  never late), then `409 wrong_state` unless the courier's last accepted report is a stop
+  report (none yet, or `offline` or `undo` last), then `409 wrong_order` unless `order_id` is
+  that report's order. Each refusal changes nothing.
+- The last accepted report is the last one in acceptance order, a late one included. Each
+  stop report keeps, with the courier, what it changed: the stop, where the courier was
+  before it, the pay it added to each order on board, the delivered count, the order's place
+  among those the courier holds, and every order dispatched to the courier in its answer or
+  since. An undo puts all of that back exactly: the stop's time is null again and the
+  status follows; a delivered order is held again in its place and its ledger entry is
+  removed, so it is valued as an order not delivered (0, then `-price/2` from
+  `promised_by + 1800`); the orders dispatched since go back to `placed`, as when a courier
+  goes offline, and the policy hears of them through `release`.
+- The courier then sets out for the stop again at the undo's `at`, from where it was before
+  the report; it is the first stop of its route, and a route a policy proposes for it is
+  taken only if it still starts with that stop. The undo is the courier's accepted report at
+  its `at`, so the stop's report must come at or after it, and a second undo is
+  `409 wrong_state`.
+- In a read of the past the stop was never made: no time shows it, and no summary counts
+  the delivery. The released orders were dispatched until the undo's `at`.
+- What a report changed is kept in snapshots and exports. An import checks that the undo it
+  allows can be made exactly, and refuses the document otherwise. Documents of the stage-1
+  to stage-3 services leave no report to undo.
+
 ### Two-restaurant orders (stage 4)
 
 An order may name a `second_restaurant_id`: a known restaurant other than `restaurant_id`.

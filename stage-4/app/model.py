@@ -264,6 +264,11 @@ class State:  # pylint: disable=too-many-instance-attributes
         self.ledger_index[entry["order_id"]] = len(self.ledger)
         self.ledger.append(entry)
 
+    def remove_ledger(self, order_id: str) -> None:
+        """Stage 4: remove the ledger entry of a delivery an undo took back."""
+        del self.ledger[self.ledger_index[order_id]]
+        self.ledger_index = {entry["order_id"]: i for i, entry in enumerate(self.ledger)}
+
     def rate(self, t: int) -> int:
         """Seconds per block at `t`: the last traffic entry whose `from` is at most `t`."""
         return self.traffic[max(0, bisect_right(self.traffic_from, t) - 1)][1]

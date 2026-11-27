@@ -109,6 +109,8 @@ def apply_record(state: State, responses: dict, record: dict) -> None:
             state.waiting.pop(order.order_id, None)
     for raw in record.get("couriers", ()):
         state.couriers[raw["courier_id"]] = Courier(**raw)
+    for order_id in record.get("unledger", ()):      # stage 4: a delivery undone
+        state.remove_ledger(order_id)
     for entry in record.get("ledger", ()):
         state.add_ledger(entry)
     if "at" in record:
