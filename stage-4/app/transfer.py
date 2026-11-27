@@ -11,7 +11,8 @@ import json
 
 from .errors import invalid, is_int, require_list, require_object
 from .model import (DELIVERED, DISPATCHED, DROPOFF, IDLE, ORDER_STATUSES, PICKED_UP, PICKUP,
-                    PLACED, TO_DROPOFF, TO_PICKUP, State, blocks, default_traffic, stop)
+                    PICKUPS, PLACED, SECOND_PICKUP, TO_DROPOFF, TO_PICKUP, State, blocks,
+                    default_traffic, stop)
 
 FORMAT = "dispatch-export"
 VERSION = 3            # stage 3's own documents
@@ -29,8 +30,9 @@ STAGE_2_ORDER_FIELDS = ("order_id", "customer_id", "restaurant_id", "dx", "dy", 
 STAGE_3_ORDER_FIELDS = STAGE_2_ORDER_FIELDS + ("scheduled_for",)
 ORDER_FIELDS = STAGE_3_ORDER_FIELDS + ("cancelled_at", "second_restaurant_id",
                                        "second_ready_at", "second_picked_up_at", "assignments")
-LEDGER_FIELDS = ("order_id", "courier_id", "restaurant_id", "price", "restaurant", "courier",
-                 "platform")
+STAGE_3_LEDGER_FIELDS = ("order_id", "courier_id", "restaurant_id", "price", "restaurant",
+                         "courier", "platform")
+LEDGER_FIELDS = STAGE_3_LEDGER_FIELDS + ("second_restaurant_id", "second_restaurant")
 STAGE_1_COURIER_FIELDS = ("courier_id", "token", "x", "y", "status", "order_id",
                           "delivered_count")
 STAGE_1_ORDER_FIELDS = STAGE_2_ORDER_FIELDS[:-1]  # stage 1 had no `pay`
@@ -173,6 +175,14 @@ def _from_stage_3_order(item):
             "assignments": [[item["dispatched_at"], item["courier_id"]]] if sent else []}
 
 
+def _from_stage_3_entry(entry):
+    """A ledger entry of stages 1 to 3 in stage 4's form: from one restaurant (stage 4,
+    Two-restaurant orders). Anything else is left for the strict check to refuse."""
+    if not isinstance(entry, dict) or set(entry) != set(STAGE_3_LEDGER_FIELDS):
+        return entry
+    return {**entry, "second_restaurant_id": None, "second_restaurant": 0}
+
+
 def _from_stage_3_courier(item):
     """A stage-3 courier in stage 4's form: online, with no stop report an undo could take
     back."""
@@ -239,6 +249,8 @@ def parse_import(doc) -> tuple[State, dict]:
                             for c in require_list(raw["couriers"], "state.couriers")],
                "orders": [_from_stage_3_order(o)
                           for o in require_list(raw["orders"], "state.orders")]}
+    raw = {**raw, "ledger": [_from_stage_3_entry(e)
+                             for e in require_list(raw["ledger"], "state.ledger")]}
     _traffic(raw["traffic"])
     tokens: set = set()
 
@@ -292,7 +304,7 @@ def parse_import(doc) -> tuple[State, dict]:
             _fail("courier order_ids")
         for place in require_list(item["route"], "route"):
             _exact(place, ("order_id", "action"), "route stop")
-            if place["order_id"] not in ids or place["action"] not in (PICKUP, DROPOFF):
+            if place["order_id"] not in ids or place["action"] not in (*PICKUPS, DROPOFF):
                 _fail("route stop")
         if not isinstance(item["on_way"], bool) \
                 or item["on_way"] != (_opt_int(item["left_at"], "left_at") is not None) \
@@ -317,15 +329,25 @@ def parse_import(doc) -> tuple[State, dict]:
         if status not in ORDER_STATUSES:
             _fail("order status")
         reached = ORDER_STATUSES.index(status)      # placed 0 .. delivered 3
-        if any((t is not None) != (reached > i) for i, t in enumerate(times)):
-            _fail("order times")
+        if item["second_restaurant_id"] is None:
+            if any(item[n] is not None for n in ("second_ready_at", "second_picked_up_at")) \
+                    or any((t is not None) != (reached > i) for i, t in enumerate(times)):
+                _fail("order times")
+        else:   # stage 4: `dispatched` until both pickups are made, either one first
+            picks = (times[1], _opt_int(item["second_picked_up_at"], "second_picked_up_at"))
+            made = sum(t is not None for t in picks)
+            if item["second_ready_at"] is None or item["second_restaurant_id"] == \
+                    item["restaurant_id"] or (times[0] is not None) != (reached > 0) \
+                    or (times[2] is not None) != (reached > 2) \
+                    or (made == 2) != (reached > 1) or (reached == 0 and made):
+                _fail("order times")
         if (item["courier_id"] is None) != (status == PLACED):
             _fail("order courier")
         if status != PLACED:
             if item["courier_id"] not in couriers:
                 _fail("order courier")
             if status in (DISPATCHED, PICKED_UP):
-                held.setdefault(item["courier_id"], {})[oid] = status
+                held.setdefault(item["courier_id"], {})[oid] = item
         _int(item["pay"], "pay")
         _opt_int(item["scheduled_for"], "scheduled_for")
         for name in ("cancelled_at", "second_ready_at", "second_picked_up_at"):
@@ -340,11 +362,14 @@ def parse_import(doc) -> tuple[State, dict]:
         if sorted(holding) != sorted(item["order_ids"]):
             _fail("courier order_ids")
         need = sorted([(oid, DROPOFF) for oid in holding] +
-                      [(oid, PICKUP) for oid, st in holding.items() if st == DISPATCHED])
+                      [(oid, PICKUP) for oid, o in holding.items() if o["picked_up_at"] is None]
+                      + [(oid, SECOND_PICKUP) for oid, o in holding.items()
+                         if o["second_restaurant_id"] is not None
+                         and o["second_picked_up_at"] is None])
         route = [(place["order_id"], place["action"]) for place in item["route"]]
         if sorted(route) != need or any(
-                route.index((oid, PICKUP)) > route.index((oid, DROPOFF))
-                for oid, action in route if action == PICKUP):
+                route.index((oid, action)) > route.index((oid, DROPOFF))
+                for oid, action in route if action in PICKUPS):
             _fail("courier route")
     seen = set()
     for entry in require_list(raw["ledger"], "state.ledger"):
@@ -353,8 +378,10 @@ def parse_import(doc) -> tuple[State, dict]:
         if order is None or order["status"] != DELIVERED or entry["order_id"] in seen:
             _fail("ledger order")
         seen.add(entry["order_id"])
-        for name in ("price", "restaurant", "courier", "platform"):
+        for name in ("price", "restaurant", "courier", "platform", "second_restaurant"):
             _int(entry[name], f"ledger {name}")
+        if entry["second_restaurant_id"] != order["second_restaurant_id"]:
+            _fail("ledger second restaurant")
     if len(seen) != sum(1 for o in orders.values() if o["status"] == DELIVERED):
         _fail("ledger count")
     _int(raw["at"], "at")

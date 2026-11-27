@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from conftest import BASE_URL, OPS, SLOW_LIMIT, U1, U2, expect
-from shadow import Driver, Shadow
+from shadow import SECOND_NONE, Driver, Shadow
 from test_s2_past import past_order, past_summary
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "stage1-day.json"
@@ -50,13 +50,16 @@ def test_a_stage_1_export_imports_and_answers_as_before(svc):
         # stage-3 Upgrades: no order in an earlier stage's export is scheduled
         got = expect(svc.order(order["order_id"]), 200).json()
         eta = got.pop("eta")
-        assert got == {**order, "scheduled_for": None}
+        # stage 4 Upgrades: and no order in it has a second restaurant
+        assert got == {**order, "scheduled_for": None, **SECOND_NONE}
         # stage-3 Delivery estimates: an estimate only for an order on its way (its value is
         # checked by the world audit in test_s3_upgrade.py)
         on_way = order["status"] in ("dispatched", "picked_up")
         assert (eta is not None) == on_way and (eta is None or isinstance(eta, int)), (order, eta)
     assert svc.summary() == DATA["summary"]
-    assert expect(svc.ledger(), 200).json()["entries"] == DATA["ledger"]
+    # stage 4: each entry gains the second restaurant's fields, null and 0
+    assert expect(svc.ledger(), 200).json()["entries"] == [
+        {**e, "second_restaurant_id": None, "second_restaurant": 0} for e in DATA["ledger"]]
 
 
 def test_upgraded_couriers_have_capacity_one_and_derived_routes(svc):
@@ -81,7 +84,9 @@ def test_the_upgraded_day_continues_at_stage_2(svc):
     upgrade(svc)
     shadow = Shadow(DATA["reset"])
     at = DATA["summary"]["at"]
-    shadow.seed(DATA["orders"], DATA["couriers"], DATA["ledger"], at)
+    shadow.seed(DATA["orders"], DATA["couriers"],
+                [{**e, "second_restaurant_id": None, "second_restaurant": 0}   # stage 4
+                 for e in DATA["ledger"]], at)
     more = [(at + 30 * i, "r1" if i % 2 else "r2", {"x": 110 + 3 * i, "y": 105 + 2 * i},
              6400 + 100 * i, U1["token"] if i % 2 else U2["token"]) for i in range(1, 9)]
     driver = Driver(svc, DATA["reset"], more, start=at)
