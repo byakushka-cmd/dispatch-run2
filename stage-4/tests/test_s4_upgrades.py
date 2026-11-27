@@ -138,3 +138,76 @@ def test_a_day_moves_from_an_earlier_stage_to_stage_4(svc, stage, killed):
     finally:
         old.close()
         new.close()
+
+
+
+def exported_state(svc):
+    return expect(svc.req("GET", "/_test/export", timeout=SLOW_LIMIT), 200).json()["state"]
+
+
+def undo_each_last_stop(svc, ops):
+    """Stage 4, reading E6: straight after an import of an earlier stage's document, each
+    courier's latest stop is undone. Either it is taken back, so the courier is again where
+    its stop before that one was, and the stop is unmade and first on its route; or the
+    document cannot tell what the report changed, and the undo is `409 wrong_state` and
+    changes nothing. Returns how many were taken back and how many refused."""
+    taken = refused = 0
+    for cid in [c["courier_id"] for c in exported_state(svc)["couriers"]]:
+        state = exported_state(svc)
+        places = {r["restaurant_id"]: (r["x"], r["y"]) for r in state["restaurants"]}
+        token = next(c["token"] for c in state["couriers"] if c["courier_id"] == cid)
+        stops = sorted((o[name], action, o["order_id"],
+                        places[o["restaurant_id"]] if action == "pickup" else (o["dx"], o["dy"]))
+                       for o in state["orders"] if o["courier_id"] == cid
+                       for action, name in (("pickup", "picked_up_at"),
+                                            ("dropoff", "delivered_at"))
+                       if o[name] is not None)
+        if not stops:
+            continue
+        at, action, order_id, _ = stops[-1]
+        answer = svc.req("POST", f"/couriers/{cid}/reports", token=token,
+                         json={"event": "undo", "order_id": order_id, "at": state["at"]},
+                         idem=key())
+        if answer.status_code == 409:
+            assert answer.json()["error"]["code"] == "wrong_state", answer.text
+            assert exported_state(svc) == state
+            refused += 1
+            continue
+        rec = expect(answer, 200).json()["courier"]
+        earlier = [t for t, *_ in stops if t < at]
+        assert earlier, f"{cid}'s first stop was taken back, but where it started is not known"
+        then = max(earlier)
+        came_from = {place for t, *_, place in stops if t == then}
+        assert len(came_from) == 1, stops
+        assert (rec["location"]["x"], rec["location"]["y"]) == came_from.pop(), rec
+        assert rec["route"][0] == {"order_id": order_id, "action": action}, rec
+        now = expect(svc.order(order_id, token=ops), 200).json()
+        assert now["picked_up_at" if action == "pickup" else "delivered_at"] is None, now
+        taken += 1
+    return taken, refused
+
+
+@pytest.mark.parametrize("source", ["recorded-stage-1", 1, 2, 3])
+def test_a_report_is_undone_straight_after_an_earlier_stages_import(svc, source):
+    """Reading E6 on documents of earlier stages: the recorded stage-1 day, and, with
+    DISPATCH_WORLD and DISPATCH_STAGE{N}_URL, a kickoff-simulator day played to 9000 s on the
+    closed service of stage N."""
+    if source == "recorded-stage-1":
+        doc, ops = DATA["export"], OPS
+    elif not (WORLD and EARLIER[source]):
+        pytest.skip(f"set DISPATCH_WORLD and DISPATCH_STAGE{source}_URL")
+    else:
+        day = sim.make_day(4500 + source, stage=source, orders=200, couriers=12)
+        old = sim.Http(EARLIER[source])
+        try:
+            played = sim.World(day, old, stage=source)
+            while not played.finished() and played.result.at < 9_000:
+                played.step()
+        finally:
+            old.close()
+        doc = expect(httpx.get(EARLIER[source].rstrip("/") + "/_test/export",
+                               timeout=SLOW_LIMIT), 200).json()
+        ops = day["reset"]["ops_token"]
+    expect(svc.req("POST", "/_test/import", json=doc, timeout=SLOW_LIMIT), 204)
+    taken, refused = undo_each_last_stop(svc, ops)
+    assert taken, f"no last report could be taken back ({refused} refused)"
