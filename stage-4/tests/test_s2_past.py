@@ -16,21 +16,37 @@ ORDER_FIELDS = ("order_id", "customer_id", "restaurant_id", "dropoff", "price", 
                 "placed_at", "ready_at", "promised_by", "courier_id", "dispatched_at",
                 "picked_up_at", "delivered_at", "scheduled_for",   # stage 3 adds scheduled_for
                 "second_restaurant_id", "second_ready_at",         # stage 4 the second
-                "second_picked_up_at")                             # restaurant's fields
+                "second_picked_up_at",                             # restaurant's fields,
+                "cancelled_at")                                    # and Cancellations
 
 
-def past_order(order: dict, t: int) -> dict | None:
-    """The spec's order record as it stood at t, or None if it was not yet placed."""
+def past_order(order: dict, t: int, assignments: list | None = None) -> dict | None:
+    """The spec's order record as it stood at t, or None if it was not yet placed.
+
+    Stage 4: an order may go back to `placed` (its courier went offline, or an undo) and be
+    dispatched again. `assignments`, the shadow's `[at, courier_id]` dispatches and
+    `[at, None]` returns in the order they happened, then gives `courier_id` and
+    `dispatched_at` at t: the last entry at or before t (plan reading E1). Without it the
+    order was dispatched at most once, at its own `dispatched_at`."""
     if order["placed_at"] > t:
         return None
     rec = {name: order[name] for name in ORDER_FIELDS if name != "status"}
-    for name in ("dispatched_at", "picked_up_at", "delivered_at"):
+    for name in ("dispatched_at", "picked_up_at", "delivered_at", "second_picked_up_at",
+                 "cancelled_at"):
         if rec[name] is not None and rec[name] > t:
             rec[name] = None
-    if rec["dispatched_at"] is None:
+    if assignments is not None:
+        then = [a for a in assignments if a[0] <= t]
+        last = then[-1] if then else [None, None]
+        rec["courier_id"], rec["dispatched_at"] = last[1], last[0] if last[1] else None
+    elif rec["dispatched_at"] is None:
         rec["courier_id"] = None
-    rec["status"] = ("delivered" if rec["delivered_at"] is not None else
-                     "picked_up" if rec["picked_up_at"] is not None else
+    # stage 4: picked up once every pickup it needs was made by t; cancelled by t first
+    both = rec["picked_up_at"] is not None and (rec["second_restaurant_id"] is None
+                                                or rec["second_picked_up_at"] is not None)
+    rec["status"] = ("cancelled" if rec["cancelled_at"] is not None else
+                     "delivered" if rec["delivered_at"] is not None else
+                     "picked_up" if both else
                      "dispatched" if rec["courier_id"] is not None else "placed")
     rec["eta"] = None                  # stage-3 Delivery estimates: null in a read of the past
     return rec
@@ -40,9 +56,14 @@ def past_summary(shadow, t: int) -> dict:
     orders = [o for o in shadow.orders.values() if o["placed_at"] <= t]
     done = {o["order_id"] for o in orders
             if o["delivered_at"] is not None and o["delivered_at"] <= t}
+    # stage 4 Cancellations: cancelled by t, worth 0; one cancelled later is valued as it stood
+    gone = {o["order_id"] for o in orders
+            if o.get("cancelled_at") is not None and o["cancelled_at"] <= t}
     entries = [e for e in shadow.ledger if e["order_id"] in done]
     worth = 0
     for o in orders:
+        if o["order_id"] in gone:
+            continue
         if o["order_id"] in done:
             worth += value(o["price"], o["promised_by"], o["delivered_at"])
         elif t > o["promised_by"] + LATE:
@@ -50,7 +71,8 @@ def past_summary(shadow, t: int) -> dict:
     return {"at": t, "accepted": len(orders), "delivered": len(done), "value": worth,
             "restaurant_total": sum(e["restaurant"] for e in entries),
             "courier_total": sum(e["courier"] for e in entries),
-            "platform_total": sum(e["platform"] for e in entries)}
+            "platform_total": sum(e["platform"] for e in entries),
+            "cancelled": len(gone)}
 
 
 class Recorder:
@@ -210,7 +232,7 @@ def test_any_second_matches_the_history(svc):
     for t in seconds[::3] + [shadow.at]:
         assert expect(svc.summary_as_of(t), 200).json() == past_summary(shadow, t), t
         for oid, order in shadow.orders.items():
-            want = past_order(order, t)
+            want = past_order(order, t, shadow.assignments.get(oid))
             got = svc.order_as_of(oid, t)
             if want is None:
                 expect(got, 404, "not_found")
