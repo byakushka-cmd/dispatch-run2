@@ -1,0 +1,425 @@
+"""The Dispatch service: every HTTP request handled against the state, one at a time.
+
+`Service.handle` takes a parsed request and returns `(status, body)`. Checks run in the order
+of spec §4: token, permission, path ids, body, idempotency key, stale_time, then state.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import traceback
+from dataclasses import asdict
+
+from . import console, past, policies
+from .errors import (ApiError, conflict, invalid, not_found, require_int,
+                     require_list, require_location, require_object, require_str)
+from .model import (DELIVERED, DISPATCHED, IDLE, ORDER_STATUSES, PICKED_UP,
+                    TO_DROPOFF, TO_PICKUP, Courier, Order, Restaurant, State, blocks,
+                    order_value, split, travel)
+from .store import Store
+from .transfer import canonical, export_document, parse_import
+
+class Request:  # pylint: disable=too-few-public-methods
+    """What the HTTP layer hands the service."""
+
+    def __init__(self, method: str, parts: list, query: dict, headers: dict, body: bytes,
+                 pairs: list | None = None):
+        self.method, self.parts, self.query = method, parts, query
+        self.headers, self.raw = headers, body   # header names lower-cased
+        self.path = "/" + "/".join(parts)
+        # every (name, value) of the query string, repeats included
+        self.pairs = pairs if pairs is not None else list(query.items())
+
+    def values(self, name: str) -> list:
+        """Every value the query string gives `name`, in order."""
+        return [value for key, value in self.pairs if key == name]
+
+
+class Service:
+    """Owns the state, the store and the policy, behind one lock."""
+
+    def __init__(self, data_dir: str, policy_name: str | None = None):
+        self.lock = threading.Lock()
+        self.store = Store(data_dir)
+        self.state, self.responses = self.store.load()
+        self.policy = policies.make(policy_name)
+        self._touched_orders: dict = {}
+        self._touched_couriers: dict = {}
+        self._new_ledger: list = []
+
+    # ======================================================================
+    def handle(self, req: Request) -> tuple[int, dict | None]:
+        with self.lock:
+            try:
+                return self._route(req)
+            except ApiError as error:
+                return error.status, error.body()
+            except Exception:  # pylint: disable=broad-except
+                # Never drop a connection: answer 500, and put memory back to what is on
+                # disk so a half-applied change is not kept.
+                traceback.print_exc(file=sys.stderr)
+                self.state, self.responses = self.store.load()
+                return 500, {"error": {"code": "internal", "message": "unexpected error"}}
+
+    def _route(self, req: Request):  # pylint: disable=too-many-return-statements
+        parts, method = req.parts, req.method
+        if parts == ["health"] and method == "GET":
+            return 200, {"status": "ok"}
+        if parts[:1] == ["console"] and method == "GET":
+            return console.serve(parts[1:])
+        if parts[:1] == ["_test"] and len(parts) == 2:
+            if parts[1] == "reset" and method == "POST":
+                return self._reset(req)
+            if parts[1] == "export" and method == "GET":
+                return self._export()
+            if parts[1] == "import" and method == "POST":
+                return self._import(req)
+            raise not_found("no such endpoint")
+        route = self._match(parts, method)
+        if route is None:
+            raise not_found("no such endpoint")
+        handler, allowed = route
+        caller = self._caller(req)
+        if caller[0] not in allowed:
+            raise ApiError(403, "forbidden", "this caller may not make this call")
+        return handler(req, caller)
+
+    def _match(self, parts, method):
+        """(handler, caller kinds allowed) for a known endpoint, else None."""
+        table = {
+            ("POST", "orders"): (self._place, {"customer"}),
+            ("GET", "orders"): (self._list_orders, {"ops"}),
+            ("POST", "ticks"): (self._tick, {"ops"}),
+            ("GET", "ledger"): (self._ledger, {"ops"}),
+            ("GET", "summary"): (self._summary, {"ops"}),
+        }
+        if len(parts) == 1:
+            return table.get((method, parts[0]))
+        if len(parts) == 2 and parts[0] == "orders" and method == "GET":
+            return self._get_order, {"customer", "ops"}
+        if len(parts) == 2 and parts[0] == "couriers" and method == "GET":
+            return self._get_courier, {"courier", "ops"}
+        if len(parts) == 3 and parts[0] == "couriers" and parts[2] == "reports" \
+                and method == "POST":
+            return self._report, {"courier"}
+        return None
+
+    def _caller(self, req: Request) -> tuple:
+        header = req.headers.get("authorization", "")
+        scheme, _, token = header.partition(" ")
+        found = self.state.tokens.get(token.strip()) if scheme.lower() == "bearer" else None
+        if found is None:
+            raise ApiError(401, "unauthenticated", "a known bearer token is required")
+        return found
+
+    # -- bodies and keys ---------------------------------------------------
+    @staticmethod
+    def _json(req: Request):
+        try:
+            return json.loads(req.raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise invalid("the body is not valid JSON") from None
+
+    def _key(self, req: Request, caller: tuple, body) -> tuple | None:
+        """Check the Idempotency-Key; a stored response for a repeat, else None."""
+        key = req.headers.get("idempotency-key")
+        if key is None or not 1 <= len(key) <= 200:
+            raise invalid("Idempotency-Key header of 1 to 200 characters is required")
+        stored = self.responses.get(self._scope(caller), {}).get(key)
+        if stored is None:
+            return None
+        if stored["path"] != req.path or stored["body"] != canonical(body):
+            raise conflict("idempotency_key_reuse", "this key was used for another request")
+        return stored["status"], stored["response"]
+
+    @staticmethod
+    def _scope(caller: tuple) -> str:
+        return f"{caller[0]}:{caller[1] or ''}"
+
+    def _stale(self, at: int) -> None:
+        if at < self.state.at:
+            raise conflict("stale_time", f"at {at} is before the latest accepted at "
+                                         f"{self.state.at}")
+
+    def _keyed(self, req, caller, body, work):
+        """Run a keyed mutation: replay a repeat, else run `work` and store its response
+        durably together with the changes it made."""
+        repeat = self._key(req, caller, body)
+        if repeat is not None:
+            return repeat
+        self._touched_orders, self._touched_couriers, self._new_ledger = {}, {}, []
+        before = self.state.at
+        try:
+            status, response = work()
+        except ApiError as error:
+            status, response = error.status, error.body()
+        record = {"response": [self._scope(caller), req.headers["idempotency-key"],
+                               {"path": req.path, "body": canonical(body),
+                                "status": status, "response": response}],
+                  "plan": self.state.plan}
+        if status < 300:
+            record.update(
+                at=self.state.at, next_order=self.state.next_order,
+                orders=[asdict(o) for o in self._touched_orders.values()],
+                couriers=[asdict(c) for c in self._touched_couriers.values()],
+                ledger=self._new_ledger)
+        else:
+            self.state.at = before
+        self.store.commit(record)
+        self.responses.setdefault(record["response"][0], {})[record["response"][1]] = \
+            record["response"][2]
+        return status, response
+
+    # ======================================================================
+    # §4 reset, §11 export / import
+    def _reset(self, req):
+        body = self._json(req)
+        state = self._parse_reset(body)
+        self.state, self.responses = state, {}
+        self.store.snapshot(self.state, self.responses)
+        return 204, None
+
+    @staticmethod
+    def _parse_reset(body) -> State:
+        require_object(body, "body", ("restaurants", "couriers", "customers", "ops_token"))
+        state = State(ops_token=require_str(body["ops_token"], "ops_token"), seeded=True)
+        tokens = {state.ops_token}
+        for i, raw in enumerate(require_list(body["restaurants"], "restaurants")):
+            where = f"restaurants[{i}]"
+            require_object(raw, where, ("restaurant_id", "location", "prep_seconds"))
+            rid = require_str(raw["restaurant_id"], f"{where}.restaurant_id")
+            x, y = require_location(raw["location"], f"{where}.location")
+            prep = require_int(raw["prep_seconds"], f"{where}.prep_seconds", 0)
+            if rid in state.restaurants:
+                raise invalid(f"{where}.restaurant_id is repeated")
+            state.restaurants[rid] = Restaurant(rid, x, y, prep)
+        for i, raw in enumerate(require_list(body["couriers"], "couriers")):
+            where = f"couriers[{i}]"
+            require_object(raw, where, ("courier_id", "location", "token"))
+            cid = require_str(raw["courier_id"], f"{where}.courier_id")
+            x, y = require_location(raw["location"], f"{where}.location")
+            token = require_str(raw["token"], f"{where}.token")
+            if cid in state.couriers or token in tokens:
+                raise invalid(f"{where} repeats an id or a token")
+            tokens.add(token)
+            state.couriers[cid] = Courier(cid, token, x, y)
+        for i, raw in enumerate(require_list(body["customers"], "customers")):
+            where = f"customers[{i}]"
+            require_object(raw, where, ("customer_id", "token"))
+            uid = require_str(raw["customer_id"], f"{where}.customer_id")
+            token = require_str(raw["token"], f"{where}.token")
+            if uid in state.customers or token in tokens:
+                raise invalid(f"{where} repeats an id or a token")
+            tokens.add(token)
+            state.customers[uid] = token
+        state.reindex()
+        return state
+
+    def _export(self):
+        return 200, export_document(self.state, self.responses)
+
+    def _import(self, req):
+        self.state, self.responses = parse_import(self._json(req))
+        self.store.snapshot(self.state, self.responses)
+        return 204, None
+
+    # ======================================================================
+    # §6 orders
+    def _place(self, req, caller):
+        body = self._json(req)
+        require_object(body, "body", ("restaurant_id", "dropoff", "price", "at"))
+        if not isinstance(body["restaurant_id"], str) \
+                or body["restaurant_id"] not in self.state.restaurants:
+            raise invalid("restaurant_id is not a known restaurant")
+        dx, dy = require_location(body["dropoff"], "dropoff")
+        price = require_int(body["price"], "price", 1000, 100000)
+        at = require_int(body["at"], "at", 0)
+
+        def work():
+            self._stale(at)
+            place = self.state.restaurants[body["restaurant_id"]]
+            ready = at + place.prep_seconds
+            order = Order(order_id=f"o{self.state.next_order:06d}", customer_id=caller[1],
+                          restaurant_id=place.restaurant_id, dx=dx, dy=dy, price=price,
+                          placed_at=at, ready_at=ready,
+                          promised_by=ready + travel(place.x, place.y, dx, dy) + 900)
+            self.state.at = at
+            if not self.policy.admit(self.state, order):
+                raise conflict("no_capacity", "the service cannot take this order now")
+            self.state.next_order += 1
+            self.state.add_order(order)
+            self._touched_orders[order.order_id] = order
+            dispatches = self._decide()
+            return 201, {"order": order.public(), "dispatches": dispatches}
+        return self._keyed(req, caller, body, work)
+
+    def _get_order(self, req, caller):
+        order = self.state.orders.get(req.parts[1])
+        if order is None or (caller[0] == "customer" and order.customer_id != caller[1]):
+            raise not_found("no such order")
+        if "as_of" in req.query:
+            return 200, past.order_as_of(self.state, order, req.values("as_of"))
+        return 200, order.public()
+
+    def _page(self, req, known: dict):
+        """`limit` and `after` query parameters."""
+        limit = req.query.get("limit", "50")
+        if not limit.isdigit() or not 1 <= int(limit) <= 200:
+            raise invalid("limit must be an integer from 1 to 200")
+        after = req.query.get("after")
+        if after is not None and after not in known:
+            raise invalid("after is not a known order_id")
+        return int(limit), (known[after] + 1 if after is not None else 0)
+
+    def _list_orders(self, req, _caller):
+        status = req.query.get("status")
+        if status is not None and status not in ORDER_STATUSES:
+            raise invalid("status is not an order status")
+        limit, start = self._page(req, self.state.order_index)
+        rows, more = [], False
+        for order in list(self.state.orders.values())[start:]:
+            if status is not None and order.status != status:
+                continue
+            if len(rows) == limit:
+                more = True
+                break
+            rows.append(order.public())
+        return 200, {"orders": rows, "has_more": more}
+
+    # ======================================================================
+    # §7 couriers
+    def _get_courier(self, req, caller):
+        courier_id = req.parts[1]
+        if caller[0] == "courier" and caller[1] != courier_id:
+            raise ApiError(403, "forbidden", "a courier reads only its own record")
+        courier = self.state.couriers.get(courier_id)
+        if courier is None:
+            raise not_found("no such courier")
+        return 200, courier.public()
+
+    def _report(self, req, caller):
+        courier_id = req.parts[1]
+        if caller[1] != courier_id:
+            raise ApiError(403, "forbidden", "a courier reports only for itself")
+        courier = self.state.couriers[courier_id]
+        body = self._json(req)
+        require_object(body, "body", ("event", "order_id", "at"))
+        if body["event"] not in ("picked_up", "delivered"):
+            raise invalid("event must be picked_up or delivered")
+        if not isinstance(body["order_id"], str):
+            raise invalid("order_id must be a string")
+        at = require_int(body["at"], "at", 0)
+
+        def work():
+            self._stale(at)
+            if courier.order_id is None or courier.order_id != body["order_id"]:
+                raise conflict("wrong_order", "that is not this courier's current order")
+            order = self.state.orders[courier.order_id]
+            if body["event"] == "picked_up":
+                if courier.status != TO_PICKUP:
+                    raise conflict("wrong_state", "the courier is not on its way to pick up")
+                if at < order.ready_at:
+                    raise conflict("not_ready", "the order is not ready yet")
+                self.state.at = at
+                place = self.state.restaurants[order.restaurant_id]
+                order.status, order.picked_up_at = PICKED_UP, at
+                courier.status, courier.x, courier.y = TO_DROPOFF, place.x, place.y
+            else:
+                if courier.status != TO_DROPOFF:
+                    raise conflict("wrong_state", "the courier is not carrying this order")
+                self.state.at = at
+                self._deliver(courier, order, at)
+            self._touched_orders[order.order_id] = order
+            self._touched_couriers[courier.courier_id] = courier
+            dispatches = self._decide()
+            return 200, {"courier": courier.public(), "dispatches": dispatches}
+        return self._keyed(req, caller, body, work)
+
+    def _deliver(self, courier: Courier, order: Order, at: int) -> None:
+        order.status, order.delivered_at = DELIVERED, at
+        courier.status, courier.order_id = IDLE, None
+        courier.x, courier.y = order.dx, order.dy
+        courier.delivered_count += 1
+        place = self.state.restaurants[order.restaurant_id]
+        restaurant, pay, platform = split(order.price, blocks(place.x, place.y,
+                                                              order.dx, order.dy))
+        entry = {"order_id": order.order_id, "courier_id": courier.courier_id,
+                 "restaurant_id": order.restaurant_id, "price": order.price,
+                 "restaurant": restaurant, "courier": pay, "platform": platform}
+        self.state.add_ledger(entry)
+        self._new_ledger.append(entry)
+
+    # ======================================================================
+    # §8 dispatches
+    def _tick(self, req, caller):
+        body = self._json(req)
+        require_object(body, "body", ("at",))
+        at = require_int(body["at"], "at", 0)
+
+        def work():
+            self._stale(at)
+            self.state.at = at
+            return 200, {"dispatches": self._decide()}
+        return self._keyed(req, caller, body, work)
+
+    def _decide(self) -> list:
+        """Ask the policy for dispatches, apply them, then make sure no courier is left idle
+        while an accepted order is undispatched past its promised_by (§1.4)."""
+        state, made, used = self.state, [], set()
+        for courier_id, order_id in self.policy.decide(state):
+            courier, order = state.couriers.get(courier_id), state.orders.get(order_id)
+            if courier is None or order is None or courier.status != IDLE \
+                    or order_id not in state.waiting or courier_id in used:
+                continue        # never act on a dispatch the rules forbid
+            self._dispatch(courier, order, made, used)
+        overdue = sorted((state.orders[i] for i in state.waiting
+                          if state.orders[i].promised_by < state.at),
+                         key=lambda o: (o.promised_by, o.order_id))
+        for order in overdue:
+            idle = [c for c in state.idle_couriers() if c.courier_id not in used]
+            if not idle:
+                break
+            place = state.restaurants[order.restaurant_id]
+            nearest = min(idle, key=lambda c: (travel(c.x, c.y, place.x, place.y),
+                                               c.courier_id))
+            self._dispatch(nearest, order, made, used)
+        return made
+
+    def _dispatch(self, courier: Courier, order: Order, made: list, used: set) -> None:
+        at = self.state.at
+        order.status, order.courier_id, order.dispatched_at = DISPATCHED, courier.courier_id, at
+        courier.status, courier.order_id = TO_PICKUP, order.order_id
+        del self.state.waiting[order.order_id]
+        used.add(courier.courier_id)
+        made.append({"courier_id": courier.courier_id, "order_id": order.order_id})
+        self._touched_orders[order.order_id] = order
+        self._touched_couriers[courier.courier_id] = courier
+
+    # ======================================================================
+    # §9 ledger and summary
+    def _ledger(self, req, _caller):
+        limit, start = self._page(req, self.state.ledger_index)
+        rows = self.state.ledger[start:start + limit]
+        return 200, {"entries": rows, "has_more": start + limit < len(self.state.ledger)}
+
+    def _summary(self, req, _caller):
+        if "as_of" in req.query:
+            return 200, past.summary_as_of(self.state, req.values("as_of"))
+        state = self.state
+        value = 0
+        for order in state.orders.values():
+            if order.delivered_at is not None:
+                value += order_value(order.price, order.promised_by, order.delivered_at)
+            elif state.at > order.promised_by + 1800:
+                value += order_value(order.price, order.promised_by, None)
+        totals = [0, 0, 0]
+        for entry in state.ledger:
+            totals[0] += entry["restaurant"]
+            totals[1] += entry["courier"]
+            totals[2] += entry["platform"]
+        return 200, {"at": state.at, "accepted": len(state.orders),
+                     "delivered": len(state.ledger), "value": value,
+                     "restaurant_total": totals[0], "courier_total": totals[1],
+                     "platform_total": totals[2]}
+
