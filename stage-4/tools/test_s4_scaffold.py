@@ -58,9 +58,11 @@ def test_a_dispatch_is_recorded_in_the_order_history_and_survives_an_export(tmp_
     other = Service(str(tmp_path / "other"), "greedy")
     assert call(other, "POST", "/_test/import", body=exported)[0] == 204
     assert call(other, "GET", "/_test/export")[1] == exported
-    # The order object and the courier record are still stage 3's.
+    # `assignments` stays internal; the order object gains the second restaurant's three
+    # fields (stage 4, Two-restaurant orders), null for an order from one restaurant.
     public = call(svc, "GET", "/orders/o000001", "cu1")[1]
-    assert not set(NEW_ORDER) & set(public)
+    assert "assignments" not in public
+    assert {k: public[k] for k in NEW_ORDER[1:4]} == dict.fromkeys(NEW_ORDER[1:4])
     record = call(svc, "GET", "/couriers/c1", "k1")[1]
     assert "offline" not in record
 
