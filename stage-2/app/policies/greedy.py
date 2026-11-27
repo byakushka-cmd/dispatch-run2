@@ -11,7 +11,7 @@ class Policy:
     def admit(self, state, order) -> bool:  # pylint: disable=unused-argument
         return True
 
-    def decide(self, state) -> list:
+    def decide(self, state) -> tuple[list, dict]:
         idle = state.idle_couriers()
         made = []
         waiting = sorted((state.orders[i] for i in state.waiting),
@@ -23,4 +23,4 @@ class Policy:
             best = min(idle, key=lambda c: (travel(c.x, c.y, place.x, place.y), c.courier_id))
             idle.remove(best)
             made.append((best.courier_id, order.order_id))
-        return made
+        return made, {}
