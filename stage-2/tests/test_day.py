@@ -84,5 +84,5 @@ def test_full_volume_day_stays_within_limits(svc):
     assert took < LIMIT, f"export took {took:.2f} s"
     for path in ("/summary", "/ledger", "/orders"):
         started = time.monotonic()
-        expect(svc.req("GET", path, token=played.ops, params=None), 200)
+        expect(svc.req("GET", path, token=day["reset"]["ops_token"], params=None), 200)
         assert time.monotonic() - started < LIMIT
