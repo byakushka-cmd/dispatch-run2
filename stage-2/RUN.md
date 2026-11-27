@@ -103,3 +103,17 @@ Where the spec leaves a case open, the service does this:
   still to go carrying it alone. The stage-1 policy's memory (`plan`) is not carried over:
   the stage-2 policy plans again from the orders and couriers. Stored responses are kept as
   they were, so a repeat of a stage-1 request returns the stage-1 bytes, with no `routes`.
+
+### The operations console (stage 2)
+
+- `GET /console` and its files (`/console/console.js`, `/console/console.css`) are served
+  without a token: the page asks for the ops token itself and sends it as a bearer token to
+  `GET /summary`, `GET /couriers` and `GET /orders`. Nothing comes from any other host.
+- "The token is not the ops token" is any `401` or `403` answer (an unknown token, or a
+  courier's or customer's token). Then `console-error` shows and the whole day is taken off
+  the page, including after an earlier successful open.
+- Any other failure (the service unreachable, a `5xx`) is not `console-error`: a read is
+  tried once more, then a notice says what failed, and the last day read stays on screen.
+- The page also reads every undelivered order (paged by status) to list those late or due
+  within 10 minutes, most urgent first; the `orders` rows stay exactly the first 50 of
+  `GET /orders` with the chosen status.
