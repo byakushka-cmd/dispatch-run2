@@ -88,7 +88,9 @@ def _from_stage_1(raw: dict) -> dict:
     orders = {}
     for item in require_list(raw["orders"], "state.orders"):
         _exact(item, STAGE_1_ORDER_FIELDS, "order")
-        orders[_str(item["order_id"], "order_id")] = item
+        if _str(item["order_id"], "order_id") in orders:
+            _fail("order_id repeated")      # a dict would keep only the last copy
+        orders[item["order_id"]] = item
     restaurants = {r["restaurant_id"]: r
                    for r in require_list(raw["restaurants"], "state.restaurants")
                    if isinstance(r, dict) and isinstance(r.get("restaurant_id"), str)}
@@ -131,7 +133,8 @@ def _from_stage_1(raw: dict) -> dict:
 def parse_import(doc) -> tuple[State, dict]:
     """The state and stored responses of an exported document; 422 for anything else."""
     require_object(doc, "body", ("format", "version", "state", "responses", "checksum"))
-    if doc["format"] != FORMAT or doc["version"] not in (STAGE_1_VERSION, VERSION):
+    if doc["format"] != FORMAT or not is_int(doc["version"]) \
+            or doc["version"] not in (STAGE_1_VERSION, VERSION):     # True == 1 in Python
         _fail("format or version")
     if not isinstance(doc["checksum"], str) or \
             doc["checksum"] != checksum(doc["state"], doc["responses"]):
