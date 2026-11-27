@@ -221,6 +221,8 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
   .grid .raw { display: inline; margin-left: 6px; }
   .orders .who .label { display: inline; color: var(--muted); }
   .orders .id { grid-column: 1; grid-row: 1; }
+  /* the line under an order id may break between words, so the row never runs past its edge */
+  .orders .id .booked, .orders .id .two { white-space: normal; }
   .orders .money { grid-column: 2; grid-row: 1; text-align: right; }
   .orders .status { grid-column: 1 / -1; grid-row: 2; }
   .orders .who { grid-column: 1; grid-row: 3; }

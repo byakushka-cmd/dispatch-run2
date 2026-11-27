@@ -114,8 +114,8 @@ def stops(*pairs):
 
 
 ORDERS = [
-    # cancelled while it waited; it would be 10 min late if it were not
-    order("o-cxl", "cancelled", AT - 600, cancelled_at=26100),
+    # booked for later and cancelled before it was due (wide digits: the narrowest row's test)
+    order("o-cxl", "cancelled", 30188, cancelled_at=25088, scheduled_for=29288, ready_at=29288),
     # one of its two pickups made; estimated late
     two("o4", "dispatched", AT + 600, courier_id="k-two", dispatched_at=26000,
         picked_up_at=26500, eta=AT + 900),
@@ -169,7 +169,7 @@ def test_the_status_filter_has_a_sixth_option_cancelled(svc, page):
     select = tid(page, "orders-status")
     assert select.evaluate("e => [...e.options].map(o => o.value)") == STATUSES
     shown = " ".join(row_text(page, "order-o-cxl").split())
-    assert "Cancelled by the customer" in shown and "cancelled at 07:15:00" in shown, shown
+    assert "Cancelled by the customer" in shown and "cancelled at 06:58:08" in shown, shown
     assert "late" not in shown and "Estimated" not in shown, shown
     assert "none yet" not in shown, shown      # a cancelled order will get no courier
     assert page.locator('[data-testid="order-o-cxl"]').get_attribute("class") == "cancelled"
