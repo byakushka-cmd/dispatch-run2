@@ -48,8 +48,13 @@ def test_a_stage_1_export_imports_and_answers_as_before(svc):
     replay_all(svc)
     for order in DATA["orders"]:
         # stage-3 Upgrades: no order in an earlier stage's export is scheduled
-        assert expect(svc.order(order["order_id"]), 200).json() == {**order,
-                                                                     "scheduled_for": None}
+        got = expect(svc.order(order["order_id"]), 200).json()
+        eta = got.pop("eta")
+        assert got == {**order, "scheduled_for": None}
+        # stage-3 Delivery estimates: an estimate only for an order on its way (its value is
+        # checked by the world audit in test_s3_upgrade.py)
+        on_way = order["status"] in ("dispatched", "picked_up")
+        assert (eta is not None) == on_way and (eta is None or isinstance(eta, int)), (order, eta)
     assert svc.summary() == DATA["summary"]
     assert expect(svc.ledger(), 200).json()["entries"] == DATA["ledger"]
 

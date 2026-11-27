@@ -27,7 +27,13 @@ PORT=8080 DATA_DIR=./data python -m app.main
 - `app/model.py` — the state and the spec's arithmetic (travel, value, split). Every travel
   time goes through `State.travel(ax, ay, bx, by, t)`, which uses the traffic rate in force
   at `t`, the moment the courier leaves (stage 3).
-- `app/eta.py` — delivery estimates (stage 3): an order's `eta`.
+- `app/eta.py` — delivery estimates (stage 3): an order's `eta`. It walks the courier's
+  route from `left_at` and its location (when and where it set out for its first stop; the
+  service sets `left_at` to the highest accepted `at` at the end of the response that sent
+  it, so after a late report it leaves then). Each trip takes the rate at the time it starts.
+  A pickup waits for `ready_at`, and no stop is made before the highest accepted `at`. Every
+  live order read (the `POST /orders` answer, `GET /orders/{id}`, `GET /orders`) adds it.
+  `as_of` reads and orders not `dispatched` or `picked_up` give `null`.
 - `app/store.py` — durability: an fsynced append-only journal written before each response,
   compacted into a snapshot at start-up, reset and import. State lives in `$DATA_DIR`
   (`/data` in the image) and survives a container restart, including `SIGKILL`.
