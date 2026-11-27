@@ -1,10 +1,10 @@
-# Dispatch service — stage 3
+# Dispatch service — stage 4
 
 Build and start (no manual setup; the service listens on `$PORT`, default 8080):
 
 ```sh
-docker build -t dispatch-stage-3 .
-docker run --rm -e PORT=8080 -p 8080:8080 dispatch-stage-3
+docker build -t dispatch-stage-4 .
+docker run --rm -e PORT=8080 -p 8080:8080 dispatch-stage-4
 ```
 
 `GET /health` answers `200 {"status": "ok"}` once the service is ready. The operations
@@ -41,11 +41,11 @@ PORT=8080 DATA_DIR=./data python -m app.main
   `$DISPATCH_POLICY` picks one by module name; `DEFAULT` in `policies/__init__.py` otherwise.
 
 In-process checks of the core and the policies (no service needed):
-`python -m pytest stage-3/tools`. `tools/test_core.py` drives the service with a policy that
+`python -m pytest stage-4/tools`. `tools/test_core.py` drives the service with a policy that
 breaks the route rules on purpose; the `batcher` policy (`DISPATCH_POLICY=batcher`) makes
 couriers carry several orders and re-plan their routes, to exercise the core on whole days.
 
-Tests over HTTP: `DISPATCH_URL=http://localhost:8080 python -m pytest stage-3/tests`. The
+Tests over HTTP: `DISPATCH_URL=http://localhost:8080 python -m pytest stage-4/tests`. The
 stage-3 ones are `tests/test_s3_*.py`. Most of them start their own service from this folder
 on a free port with `DISPATCH_POLICY=scripted3_policy:Policy` (`tests/scripted3_policy.py`,
 whose `DISPATCH_SCRIPT` makes dispatches at known times), so every expected time is worked
@@ -313,3 +313,22 @@ What was tried on the dev seeds, mean change in score against the kept version:
 
 The SHARE and PRICE 6 rows were measured on a version that also moved orders within their own
 plans, and against that version. The neutral changes were left out.
+
+## Stage 4
+
+`stage-4/` started as a copy of the closed `stage-3/`. The first change only places what the
+stage-4 work builds on, and it changes no answer:
+
+- `model.stop_place(state, order, action)` gives where a stop is and when it can be made, for
+  `pickup`, `second_pickup` and `dropoff`. eta and every policy's plan stops use it.
+- An order keeps `assignments`, one `[at, courier_id]` per dispatch. Reads of the past use
+  it once an order can go back to `placed` and be dispatched again.
+- Orders and couriers carry the stage-4 fields (`cancelled_at`, the second restaurant's
+  fields, `offline`, and `last_report`, what a courier's last stop report changed). They are
+  kept in snapshots, but they are not in any answer yet.
+- After the core sends orders back to `placed` or cancels them, the service calls the
+  policy's `release(state, courier_id, order_ids)`, if it has one, before `decide`.
+- The export document carries those fields too, and its version stays 3 until the stage-4
+  tag is added. An import takes a version-3 document with or without them: without them
+  (a stage-3 service's export), no order is cancelled or from two restaurants, an order's
+  `assignments` is its one dispatch, and no courier is offline or has a report to undo.

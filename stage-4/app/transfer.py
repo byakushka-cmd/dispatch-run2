@@ -21,11 +21,14 @@ STAGE_1_VERSION = 1    # documents exported by the stage-1 service, upgraded on 
 RESTAURANT_FIELDS = ("restaurant_id", "x", "y", "prep_seconds")
 STAGE_2_COURIER_FIELDS = ("courier_id", "token", "x", "y", "capacity", "order_ids", "route",
                           "on_way", "left_at", "delivered_count")
-COURIER_FIELDS = STAGE_2_COURIER_FIELDS + ("shift", "reported_at")
+STAGE_3_COURIER_FIELDS = STAGE_2_COURIER_FIELDS + ("shift", "reported_at")
+COURIER_FIELDS = STAGE_3_COURIER_FIELDS + ("offline", "last_report")
 STAGE_2_ORDER_FIELDS = ("order_id", "customer_id", "restaurant_id", "dx", "dy", "price",
                         "placed_at", "ready_at", "promised_by", "status", "courier_id",
                         "dispatched_at", "picked_up_at", "delivered_at", "pay")
-ORDER_FIELDS = STAGE_2_ORDER_FIELDS + ("scheduled_for",)
+STAGE_3_ORDER_FIELDS = STAGE_2_ORDER_FIELDS + ("scheduled_for",)
+ORDER_FIELDS = STAGE_3_ORDER_FIELDS + ("cancelled_at", "second_restaurant_id",
+                                       "second_ready_at", "second_picked_up_at", "assignments")
 LEDGER_FIELDS = ("order_id", "courier_id", "restaurant_id", "price", "restaurant", "courier",
                  "platform")
 STAGE_1_COURIER_FIELDS = ("courier_id", "token", "x", "y", "status", "order_id",
@@ -145,7 +148,7 @@ def _from_stage_2(raw: dict) -> dict:
     reported: dict = {}
     for item in require_list(raw["orders"], "state.orders"):
         _exact(item, STAGE_2_ORDER_FIELDS, "order")
-        orders.append({**item, "scheduled_for": None})
+        orders.append(_from_stage_3_order({**item, "scheduled_for": None}))
         for name in ("picked_up_at", "delivered_at"):
             if is_int(item[name]) and isinstance(item["courier_id"], str):
                 cid = item["courier_id"]
@@ -153,9 +156,41 @@ def _from_stage_2(raw: dict) -> dict:
     couriers = []
     for item in require_list(raw["couriers"], "state.couriers"):
         _exact(item, STAGE_2_COURIER_FIELDS, "courier")
-        couriers.append({**item, "shift": None,
-                         "reported_at": reported.get(item["courier_id"])})
+        couriers.append(_from_stage_3_courier({**item, "shift": None,
+                                               "reported_at": reported.get(item["courier_id"])}))
     return {**raw, "couriers": couriers, "orders": orders, "traffic": default_traffic()}
+
+
+def _from_stage_3_order(item):
+    """A stage-3 order in stage 4's form: not cancelled, from one restaurant, dispatched at
+    most once (its `dispatched_at`, to its `courier_id`). Anything else is left for the
+    strict check to refuse."""
+    if not isinstance(item, dict) or set(item) != set(STAGE_3_ORDER_FIELDS):
+        return item
+    sent = is_int(item["dispatched_at"]) and isinstance(item["courier_id"], str)
+    return {**item, "cancelled_at": None, "second_restaurant_id": None,
+            "second_ready_at": None, "second_picked_up_at": None,
+            "assignments": [[item["dispatched_at"], item["courier_id"]]] if sent else []}
+
+
+def _from_stage_3_courier(item):
+    """A stage-3 courier in stage 4's form: online, with no stop report an undo could take
+    back."""
+    if not isinstance(item, dict) or set(item) != set(STAGE_3_COURIER_FIELDS):
+        return item
+    return {**item, "offline": False, "last_report": None}
+
+
+def _assignments(value) -> list:
+    """An order's dispatch history: [at, courier_id or None] entries, `at` never falling."""
+    history = require_list(value, "assignments")
+    for i, entry in enumerate(history):
+        if not isinstance(entry, list) or len(entry) != 2 \
+                or not (entry[1] is None or isinstance(entry[1], str)):
+            _fail("assignments entry")
+        if _int(entry[0], "assignments at") < (history[i - 1][0] if i else 0):
+            _fail("assignments at")
+    return history
 
 
 def _traffic(value) -> list:
@@ -198,6 +233,12 @@ def parse_import(doc) -> tuple[State, dict]:
         raw = _from_stage_1(raw)
     if doc["version"] != VERSION:
         raw = _from_stage_2(raw)
+    else:   # a stage-3 service's document, or this service's own
+        raw = {**raw,
+               "couriers": [_from_stage_3_courier(c)
+                            for c in require_list(raw["couriers"], "state.couriers")],
+               "orders": [_from_stage_3_order(o)
+                          for o in require_list(raw["orders"], "state.orders")]}
     _traffic(raw["traffic"])
     tokens: set = set()
 
@@ -240,6 +281,9 @@ def parse_import(doc) -> tuple[State, dict]:
         _int(item["capacity"], "capacity", 1, 4)
         _shift(item["shift"])
         _opt_int(item["reported_at"], "reported_at")
+        if not isinstance(item["offline"], bool) \
+                or not (item["last_report"] is None or isinstance(item["last_report"], dict)):
+            _fail("courier offline or last_report")
         if cid in couriers:
             _fail("courier_id repeated")
         ids = require_list(item["order_ids"], "order_ids")
@@ -284,6 +328,12 @@ def parse_import(doc) -> tuple[State, dict]:
                 held.setdefault(item["courier_id"], {})[oid] = status
         _int(item["pay"], "pay")
         _opt_int(item["scheduled_for"], "scheduled_for")
+        for name in ("cancelled_at", "second_ready_at", "second_picked_up_at"):
+            _opt_int(item[name], name)
+        if item["second_restaurant_id"] is not None \
+                and item["second_restaurant_id"] not in restaurants:
+            _fail("order references")
+        _assignments(item["assignments"])
         orders[oid] = item
     for cid, item in couriers.items():
         holding = held.get(cid, {})

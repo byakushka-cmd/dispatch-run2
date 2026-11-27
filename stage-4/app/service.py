@@ -454,6 +454,14 @@ class Service:
                                "stops": [dict(s) for s in courier.route]})
         return made, routes
 
+    def _release(self, courier_id: str | None, order_ids: list) -> None:
+        """Stage 4: tell the policy, if it wants to know, that the core sent `order_ids` back
+        to `placed` from `courier_id` (offline, undo) or cancelled them (no courier); called
+        before `decide` in the same request. Policies of stages 1-3 have no `release`."""
+        hook = getattr(self.policy, "release", None)
+        if hook is not None:
+            hook(self.state, courier_id, list(order_ids))
+
     def _changing(self, courier: Courier) -> None:
         """Remember a courier's route as it was before this request first changed it."""
         self._routes_before.setdefault(courier.courier_id, list(courier.route))
@@ -463,6 +471,7 @@ class Service:
         at = self.state.at
         self._changing(courier)
         order.status, order.courier_id, order.dispatched_at = DISPATCHED, courier.courier_id, at
+        order.assignments.append([at, courier.courier_id])
         courier.order_ids.append(order.order_id)
         courier.route += [stop(order.order_id, PICKUP), stop(order.order_id, DROPOFF)]
         del self.state.waiting[order.order_id]

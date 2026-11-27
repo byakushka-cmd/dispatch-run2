@@ -29,7 +29,7 @@ later one is impossible too (time never runs backwards along a plan).
 """
 from __future__ import annotations
 
-from ..model import DROPOFF, PICKUP, travel
+from ..model import DROPOFF, PICKUP, stop_place, travel
 
 LATE = 1800          # §9: lateness past which a delivery is worth -price/2
 
@@ -90,13 +90,8 @@ class Stop:  # pylint: disable=too-few-public-methods
 
     def __init__(self, state, order, action):
         self.order_id, self.action, self.pickup = order.order_id, action, action == PICKUP
-        if self.pickup:
-            place = state.restaurants[order.restaurant_id]
-            self.x, self.y = place.x, place.y
-        else:
-            self.x, self.y = order.dx, order.dy
-        self.ready_at, self.promised_by, self.price = order.ready_at, order.promised_by, \
-            order.price
+        self.x, self.y, self.ready_at = stop_place(state, order, action)
+        self.promised_by, self.price = order.promised_by, order.price
 
 
 def start(state, courier, strict: bool) -> Timeline:

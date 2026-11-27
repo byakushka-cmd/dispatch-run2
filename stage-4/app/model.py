@@ -14,6 +14,7 @@ LATE = 1800        # lateness beyond which a delivery is worth -price/2
 
 IDLE, TO_PICKUP, TO_DROPOFF = "idle", "to_pickup", "to_dropoff"
 PLACED, DISPATCHED, PICKED_UP, DELIVERED = "placed", "dispatched", "picked_up", "delivered"
+CANCELLED = "cancelled"                 # stage 4, Cancellations
 ORDER_STATUSES = (PLACED, DISPATCHED, PICKED_UP, DELIVERED)
 COURIER_STATUSES = (IDLE, TO_PICKUP, TO_DROPOFF)
 
@@ -55,11 +56,26 @@ def split(price: int, pay: int) -> tuple[int, int, int]:
 
 
 PICKUP, DROPOFF = "pickup", "dropoff"
+SECOND_PICKUP = "second_pickup"         # stage 4, Two-restaurant orders
 
 
 def stop(order_id: str, action: str) -> dict:
     """One stop of a route (stage 2, Routes)."""
     return {"order_id": order_id, "action": action}
+
+
+def stop_place(state, order, action: str) -> tuple[int, int, int]:
+    """Where a stop is and when it can be made, as (x, y, ready): a pickup at the restaurant
+    once `ready_at`, a second pickup (stage 4) at the second restaurant once
+    `second_ready_at`, a dropoff at the customer at any time (ready 0). The core, eta and
+    every policy place stops through this function only."""
+    if action == PICKUP:
+        place = state.restaurants[order.restaurant_id]
+        return place.x, place.y, order.ready_at
+    if action == SECOND_PICKUP:
+        place = state.restaurants[order.second_restaurant_id]
+        return place.x, place.y, order.second_ready_at
+    return order.dx, order.dy, 0
 
 
 @dataclass
@@ -87,6 +103,8 @@ class Courier:  # pylint: disable=too-many-instance-attributes
     delivered_count: int = 0
     shift: dict | None = None          # {"start", "end"} (stage 3, Shifts), None all day
     reported_at: int | None = None     # `at` of its previous accepted report
+    offline: bool = False              # stage 4: it went offline for the rest of the day
+    last_report: dict | None = None    # stage 4: what its last stop report changed, for undo
 
     def on_shift(self, at: int) -> bool:
         """Stage 3, Shifts: `start <= at < end`; a courier without a shift always is."""
@@ -135,6 +153,13 @@ class Order:  # pylint: disable=too-many-instance-attributes
     delivered_at: int | None = None
     pay: int = 0           # its share of the legs travelled with it on board, in agorot
     scheduled_for: int | None = None   # stage 3, Scheduled orders; None if not scheduled
+    cancelled_at: int | None = None    # stage 4, Cancellations
+    second_restaurant_id: str | None = None    # stage 4, Two-restaurant orders
+    second_ready_at: int | None = None
+    second_picked_up_at: int | None = None
+    # stage 4: [[at, courier_id], ...], one entry per dispatch, and [at, None] when the
+    # order went back to `placed`; reads of the past take courier_id and dispatched_at here.
+    assignments: list = field(default_factory=list)
 
     def public(self) -> dict:
         """The order object of §6 (stage 3 adds `scheduled_for`)."""

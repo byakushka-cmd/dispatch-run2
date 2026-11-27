@@ -16,7 +16,7 @@ do not call it: their `eta` is null.
 """
 from __future__ import annotations
 
-from .model import DISPATCHED, PICKED_UP, PICKUP
+from .model import DISPATCHED, DROPOFF, PICKED_UP, stop_place
 
 
 def courier_etas(state, courier) -> dict:
@@ -25,16 +25,12 @@ def courier_etas(state, courier) -> dict:
     here = (courier.x, courier.y)
     made = {}
     for item in courier.route:
-        order = state.orders[item["order_id"]]
-        if item["action"] == PICKUP:
-            place = state.restaurants[order.restaurant_id]
-            where, ready = (place.x, place.y), order.ready_at
-        else:
-            where, ready = (order.dx, order.dy), 0
+        x, y, ready = stop_place(state, state.orders[item["order_id"]], item["action"])
+        where = (x, y)
         when = max(when + state.travel(here[0], here[1], where[0], where[1], when),
                    ready, state.at)
         here = where
-        if item["action"] != PICKUP:
+        if item["action"] == DROPOFF:
             made[item["order_id"]] = when
     return made
 
