@@ -191,7 +191,11 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
   .orders .status { grid-column: 1 / -1; grid-row: 2; }
   .orders .who { grid-column: 1; grid-row: 3; }
   .orders .when { grid-column: 2; grid-row: 3; text-align: right; }
-  .couriers .route { grid-column: 1 / -1; }
+  .couriers .id { grid-column: 1; grid-row: 1; }
+  .couriers .load { grid-column: 2; grid-row: 1; text-align: right; }
+  .couriers .status { grid-column: 1 / -1; grid-row: 2; }
+  .couriers .route { grid-column: 1 / -1; grid-row: 3; }
+  .grid .status { min-width: 0; overflow-wrap: anywhere; }
   .table-wrap, .table-wrap.tall { max-height: 65vh; }
   .filter { flex: 1 1 100%; }
   .filter { min-width: 0; }
