@@ -30,6 +30,7 @@ def past_order(order: dict, t: int) -> dict | None:
     rec["status"] = ("delivered" if rec["delivered_at"] is not None else
                      "picked_up" if rec["picked_up_at"] is not None else
                      "dispatched" if rec["courier_id"] is not None else "placed")
+    rec["eta"] = None                  # stage-3 Delivery estimates: null in a read of the past
     return rec
 
 
@@ -192,7 +193,8 @@ def test_live_records_equal_their_as_of_form(svc):
     for t, (orders, summary) in sorted(live.items()):
         assert expect(svc.summary_as_of(t), 200).json() == summary, t
         for oid, rec in orders.items():
-            assert expect(svc.order_as_of(oid, t), 200).json() == rec, (t, oid)
+            # stage-3 Delivery estimates: the live record has an eta, its as_of form null
+            assert expect(svc.order_as_of(oid, t), 200).json() == {**rec, "eta": None}, (t, oid)
     assert shadow.orders
 
 
