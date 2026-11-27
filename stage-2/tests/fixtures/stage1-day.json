@@ -1,1110 +1,23 @@
 {
- "calls": [
-  {
-   "body": {
-    "at": 100,
-    "dropoff": {
-     "x": 104,
-     "y": 112
-    },
-    "price": 7000,
-    "restaurant_id": "r2"
-   },
-   "key": "1dc8d48498e240abbace3c48e040afd2",
-   "path": "/orders",
-   "raw": "{\"order\":{\"order_id\":\"o000001\",\"customer_id\":\"u2\",\"restaurant_id\":\"r2\",\"dropoff\":{\"x\":104,\"y\":112},\"price\":7000,\"status\":\"placed\",\"placed_at\":100,\"ready_at\":400,\"promised_by\":2180,\"courier_id\":null,\"dispatched_at\":null,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[]}",
-   "status": 201,
-   "token": "tok-u2"
-  },
-  {
-   "body": {
-    "at": 110,
-    "dropoff": {
-     "x": 150,
-     "y": 126
-    },
-    "price": 7500,
-    "restaurant_id": "r1"
-   },
-   "key": "962df4509e9a41a8b57704579213ea63",
-   "path": "/orders",
-   "raw": "{\"order\":{\"order_id\":\"o000002\",\"customer_id\":\"u1\",\"restaurant_id\":\"r1\",\"dropoff\":{\"x\":150,\"y\":126},\"price\":7500,\"status\":\"placed\",\"placed_at\":110,\"ready_at\":710,\"promised_by\":3130,\"courier_id\":null,\"dispatched_at\":null,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[]}",
-   "status": 201,
-   "token": "tok-u1"
-  },
-  {
-   "body": {
-    "at": 120,
-    "dropoff": {
-     "x": 96,
-     "y": 90
-    },
-    "price": 8000,
-    "restaurant_id": "r2"
-   },
-   "key": "22c5398839c64a33ba49e768df74244c",
-   "path": "/orders",
-   "raw": "{\"order\":{\"order_id\":\"o000003\",\"customer_id\":\"u2\",\"restaurant_id\":\"r2\",\"dropoff\":{\"x\":96,\"y\":90},\"price\":8000,\"status\":\"dispatched\",\"placed_at\":120,\"ready_at\":420,\"promised_by\":2800,\"courier_id\":\"c3\",\"dispatched_at\":120,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[{\"courier_id\":\"c3\",\"order_id\":\"o000003\"}]}",
-   "status": 201,
-   "token": "tok-u2"
-  },
-  {
-   "body": {
-    "at": 130,
-    "dropoff": {
-     "x": 130,
-     "y": 100
-    },
-    "price": 8500,
-    "restaurant_id": "r1"
-   },
-   "key": "87931b8959d24b6f8cbcddb63d5b5a3d",
-   "path": "/orders",
-   "raw": "{\"order\":{\"order_id\":\"o000004\",\"customer_id\":\"u1\",\"restaurant_id\":\"r1\",\"dropoff\":{\"x\":130,\"y\":100},\"price\":8500,\"status\":\"placed\",\"placed_at\":130,\"ready_at\":730,\"promised_by\":2230,\"courier_id\":null,\"dispatched_at\":null,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[]}",
-   "status": 201,
-   "token": "tok-u1"
-  },
-  {
-   "body": {
-    "at": 140,
-    "dropoff": {
-     "x": 145,
-     "y": 140
-    },
-    "price": 9000,
-    "restaurant_id": "r2"
-   },
-   "key": "f4125257cf0d43f7a47e81675cd5f802",
-   "path": "/orders",
-   "raw": "{\"error\":{\"code\":\"no_capacity\",\"message\":\"the service cannot take this order now\"}}",
-   "status": 409,
-   "token": "tok-u2"
-  },
-  {
-   "body": {
-    "at": 150,
-    "dropoff": {
-     "x": 110,
-     "y": 130
-    },
-    "price": 9500,
-    "restaurant_id": "r1"
-   },
-   "key": "12e051eb532b473aa9c0ed002305767f",
-   "path": "/orders",
-   "raw": "{\"error\":{\"code\":\"no_capacity\",\"message\":\"the service cannot take this order now\"}}",
-   "status": 409,
-   "token": "tok-u1"
-  },
-  {
-   "body": {
-    "at": 160,
-    "dropoff": {
-     "x": 1,
-     "y": 1
-    },
-    "price": 5,
-    "restaurant_id": "r1"
-   },
-   "key": "f11df369b2174d2fa24fa780d046ddf5",
-   "path": "/orders",
-   "raw": "{\"error\":{\"code\":\"validation_failed\",\"message\":\"price is out of range\"}}",
-   "status": 422,
-   "token": "tok-u1"
-  },
-  {
-   "body": {
-    "at": 160,
-    "event": "delivered",
-    "order_id": "no-such-order"
-   },
-   "key": "09a71c4f5dc1416099ac744c366b6a72",
-   "path": "/couriers/c1/reports",
-   "raw": "{\"error\":{\"code\":\"wrong_order\",\"message\":\"that is not this courier's current order\"}}",
-   "status": 409,
-   "token": "tok-c1"
-  },
-  {
-   "body": {
-    "at": 220
-   },
-   "key": "59e1fd4c4ca14f56b4ca58bdb95b91f4",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 280
-   },
-   "key": "6281468d1925442d997c65c4f0c4339b",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 340
-   },
-   "key": "2b2a9db7be7c43e680c592722d7f2b24",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[{\"courier_id\":\"c2\",\"order_id\":\"o000001\"}]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 400
-   },
-   "key": "577f07b200934e6ca8ec2c5fdbce2f22",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 400,
-    "event": "picked_up",
-    "order_id": "o000001"
-   },
-   "key": "b12e262336b9468b9aee21807dad2289",
-   "path": "/couriers/c2/reports",
-   "raw": "{\"courier\":{\"courier_id\":\"c2\",\"status\":\"to_dropoff\",\"location\":{\"x\":140,\"y\":120},\"order_id\":\"o000001\",\"delivered_count\":0},\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-c2"
-  },
-  {
-   "body": {
-    "at": 460
-   },
-   "key": "0d55b13c06e84426ac7769d1e48eff5a",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 520
-   },
-   "key": "363ccefa37f94824b7200834e0e0adb9",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 580
-   },
-   "key": "1686aab38e9845ca8264ee1212672a62",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[{\"courier_id\":\"c1\",\"order_id\":\"o000002\"}]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 640
-   },
-   "key": "a8cb7ff8129d4f6f8f924f97ffd29a24",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 700
-   },
-   "key": "51315f41344645fd8ca8a631be756e28",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 760
-   },
-   "key": "87d1bc3d3da3471197a3f77b29362dcd",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 760,
-    "event": "picked_up",
-    "order_id": "o000002"
-   },
-   "key": "e7e1e510b6314645ad54820402e68adb",
-   "path": "/couriers/c1/reports",
-   "raw": "{\"courier\":{\"courier_id\":\"c1\",\"status\":\"to_dropoff\",\"location\":{\"x\":100,\"y\":100},\"order_id\":\"o000002\",\"delivered_count\":0},\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-c1"
-  },
-  {
-   "body": {
-    "at": 760,
-    "event": "picked_up",
-    "order_id": "o000003"
-   },
-   "key": "093e0ef28747429a8fa148c31d8727fb",
-   "path": "/couriers/c3/reports",
-   "raw": "{\"courier\":{\"courier_id\":\"c3\",\"status\":\"to_dropoff\",\"location\":{\"x\":140,\"y\":120},\"order_id\":\"o000003\",\"delivered_count\":0},\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-c3"
-  },
-  {
-   "body": {
-    "at": 820
-   },
-   "key": "3b4151a1e0c144f79db13acc62414aa3",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 880
-   },
-   "key": "8096d3d025424a70b287f3c2e9cde142",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 940
-   },
-   "key": "141b016e564c4c55be3df74a65ca6a30",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 1000
-   },
-   "key": "ebcc0c2f3aa240ab903406d4f6a25186",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 1060
-   },
-   "key": "ca5f64ccb98341a5b15f344351140990",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 1120
-   },
-   "key": "19d7f00fc32443f8a88d0b7c981be5f0",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 1180
-   },
-   "key": "629182108dca44d7ae5d06ba02bd3b81",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 1240
-   },
-   "key": "029e39480f13425f8ce2b1bc647e9194",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 1300
-   },
-   "key": "ef8f918f56394dcfb2288a3646e319a0",
-   "path": "/ticks",
-   "raw": "{\"dispatches\":[]}",
-   "status": 200,
-   "token": "tok-ops"
-  },
-  {
-   "body": {
-    "at": 1300,
-    "event": "delivered",
-    "order_id": "o000001"
-   },
-   "key": "98df77293fee4fd4be3714ccb6be95bf",
-   "path": "/couriers/c2/reports",
-   "raw": "{\"courier\":{\"courier_id\":\"c2\",\"status\":\"to_pickup\",\"location\":{\"x\":104,\"y\":112},\"order_id\":\"o000004\",\"delivered_count\":1},\"dispatches\":[{\"courier_id\":\"c2\",\"order_id\":\"o000004\"}]}",
-   "status": 200,
-   "token": "tok-c2"
-  },
-  {
-   "body": {
-    "at": 1300,
-    "dropoff": {
-     "x": 100,
-     "y": 96
-    },
-    "price": 9000,
-    "restaurant_id": "r1"
-   },
-   "key": "199a32a1777245a3884f5ce9284d66b5",
-   "path": "/orders",
-   "raw": "{\"order\":{\"order_id\":\"o000005\",\"customer_id\":\"u2\",\"restaurant_id\":\"r1\",\"dropoff\":{\"x\":100,\"y\":96},\"price\":9000,\"status\":\"placed\",\"placed_at\":1300,\"ready_at\":1900,\"promised_by\":2880,\"courier_id\":null,\"dispatched_at\":null,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[]}",
-   "status": 201,
-   "token": "tok-u2"
-  }
- ],
- "couriers": {
-  "c1": {
-   "courier_id": "c1",
-   "delivered_count": 0,
-   "location": {
-    "x": 100,
-    "y": 100
-   },
-   "order_id": "o000002",
-   "status": "to_dropoff"
-  },
-  "c2": {
-   "courier_id": "c2",
-   "delivered_count": 1,
-   "location": {
-    "x": 104,
-    "y": 112
-   },
-   "order_id": "o000004",
-   "status": "to_pickup"
-  },
-  "c3": {
-   "courier_id": "c3",
-   "delivered_count": 0,
-   "location": {
-    "x": 140,
-    "y": 120
-   },
-   "order_id": "o000003",
-   "status": "to_dropoff"
-  }
- },
- "export": {
-  "checksum": "9c23fa38dbe0eb05b3f493e73515e2ceb13db720e1f921f14341e6234f768f2a",
-  "format": "dispatch-export",
-  "responses": {
-   "courier:c1": {
-    "09a71c4f5dc1416099ac744c366b6a72": {
-     "body": "{\"at\":160,\"event\":\"delivered\",\"order_id\":\"no-such-order\"}",
-     "path": "/couriers/c1/reports",
-     "response": {
-      "error": {
-       "code": "wrong_order",
-       "message": "that is not this courier's current order"
-      }
-     },
-     "status": 409
-    },
-    "e7e1e510b6314645ad54820402e68adb": {
-     "body": "{\"at\":760,\"event\":\"picked_up\",\"order_id\":\"o000002\"}",
-     "path": "/couriers/c1/reports",
-     "response": {
-      "courier": {
-       "courier_id": "c1",
-       "delivered_count": 0,
-       "location": {
-        "x": 100,
-        "y": 100
-       },
-       "order_id": "o000002",
-       "status": "to_dropoff"
-      },
-      "dispatches": []
-     },
-     "status": 200
-    }
-   },
-   "courier:c2": {
-    "98df77293fee4fd4be3714ccb6be95bf": {
-     "body": "{\"at\":1300,\"event\":\"delivered\",\"order_id\":\"o000001\"}",
-     "path": "/couriers/c2/reports",
-     "response": {
-      "courier": {
-       "courier_id": "c2",
-       "delivered_count": 1,
-       "location": {
-        "x": 104,
-        "y": 112
-       },
-       "order_id": "o000004",
-       "status": "to_pickup"
-      },
-      "dispatches": [
-       {
-        "courier_id": "c2",
-        "order_id": "o000004"
-       }
-      ]
-     },
-     "status": 200
-    },
-    "b12e262336b9468b9aee21807dad2289": {
-     "body": "{\"at\":400,\"event\":\"picked_up\",\"order_id\":\"o000001\"}",
-     "path": "/couriers/c2/reports",
-     "response": {
-      "courier": {
-       "courier_id": "c2",
-       "delivered_count": 0,
-       "location": {
-        "x": 140,
-        "y": 120
-       },
-       "order_id": "o000001",
-       "status": "to_dropoff"
-      },
-      "dispatches": []
-     },
-     "status": 200
-    }
-   },
-   "courier:c3": {
-    "093e0ef28747429a8fa148c31d8727fb": {
-     "body": "{\"at\":760,\"event\":\"picked_up\",\"order_id\":\"o000003\"}",
-     "path": "/couriers/c3/reports",
-     "response": {
-      "courier": {
-       "courier_id": "c3",
-       "delivered_count": 0,
-       "location": {
-        "x": 140,
-        "y": 120
-       },
-       "order_id": "o000003",
-       "status": "to_dropoff"
-      },
-      "dispatches": []
-     },
-     "status": 200
-    }
-   },
-   "customer:u1": {
-    "12e051eb532b473aa9c0ed002305767f": {
-     "body": "{\"at\":150,\"dropoff\":{\"x\":110,\"y\":130},\"price\":9500,\"restaurant_id\":\"r1\"}",
-     "path": "/orders",
-     "response": {
-      "error": {
-       "code": "no_capacity",
-       "message": "the service cannot take this order now"
-      }
-     },
-     "status": 409
-    },
-    "87931b8959d24b6f8cbcddb63d5b5a3d": {
-     "body": "{\"at\":130,\"dropoff\":{\"x\":130,\"y\":100},\"price\":8500,\"restaurant_id\":\"r1\"}",
-     "path": "/orders",
-     "response": {
-      "dispatches": [],
-      "order": {
-       "courier_id": null,
-       "customer_id": "u1",
-       "delivered_at": null,
-       "dispatched_at": null,
-       "dropoff": {
-        "x": 130,
-        "y": 100
-       },
-       "order_id": "o000004",
-       "picked_up_at": null,
-       "placed_at": 130,
-       "price": 8500,
-       "promised_by": 2230,
-       "ready_at": 730,
-       "restaurant_id": "r1",
-       "status": "placed"
-      }
-     },
-     "status": 201
-    },
-    "962df4509e9a41a8b57704579213ea63": {
-     "body": "{\"at\":110,\"dropoff\":{\"x\":150,\"y\":126},\"price\":7500,\"restaurant_id\":\"r1\"}",
-     "path": "/orders",
-     "response": {
-      "dispatches": [],
-      "order": {
-       "courier_id": null,
-       "customer_id": "u1",
-       "delivered_at": null,
-       "dispatched_at": null,
-       "dropoff": {
-        "x": 150,
-        "y": 126
-       },
-       "order_id": "o000002",
-       "picked_up_at": null,
-       "placed_at": 110,
-       "price": 7500,
-       "promised_by": 3130,
-       "ready_at": 710,
-       "restaurant_id": "r1",
-       "status": "placed"
-      }
-     },
-     "status": 201
-    }
-   },
-   "customer:u2": {
-    "199a32a1777245a3884f5ce9284d66b5": {
-     "body": "{\"at\":1300,\"dropoff\":{\"x\":100,\"y\":96},\"price\":9000,\"restaurant_id\":\"r1\"}",
-     "path": "/orders",
-     "response": {
-      "dispatches": [],
-      "order": {
-       "courier_id": null,
-       "customer_id": "u2",
-       "delivered_at": null,
-       "dispatched_at": null,
-       "dropoff": {
-        "x": 100,
-        "y": 96
-       },
-       "order_id": "o000005",
-       "picked_up_at": null,
-       "placed_at": 1300,
-       "price": 9000,
-       "promised_by": 2880,
-       "ready_at": 1900,
-       "restaurant_id": "r1",
-       "status": "placed"
-      }
-     },
-     "status": 201
-    },
-    "1dc8d48498e240abbace3c48e040afd2": {
-     "body": "{\"at\":100,\"dropoff\":{\"x\":104,\"y\":112},\"price\":7000,\"restaurant_id\":\"r2\"}",
-     "path": "/orders",
-     "response": {
-      "dispatches": [],
-      "order": {
-       "courier_id": null,
-       "customer_id": "u2",
-       "delivered_at": null,
-       "dispatched_at": null,
-       "dropoff": {
-        "x": 104,
-        "y": 112
-       },
-       "order_id": "o000001",
-       "picked_up_at": null,
-       "placed_at": 100,
-       "price": 7000,
-       "promised_by": 2180,
-       "ready_at": 400,
-       "restaurant_id": "r2",
-       "status": "placed"
-      }
-     },
-     "status": 201
-    },
-    "22c5398839c64a33ba49e768df74244c": {
-     "body": "{\"at\":120,\"dropoff\":{\"x\":96,\"y\":90},\"price\":8000,\"restaurant_id\":\"r2\"}",
-     "path": "/orders",
-     "response": {
-      "dispatches": [
-       {
-        "courier_id": "c3",
-        "order_id": "o000003"
-       }
-      ],
-      "order": {
-       "courier_id": "c3",
-       "customer_id": "u2",
-       "delivered_at": null,
-       "dispatched_at": 120,
-       "dropoff": {
-        "x": 96,
-        "y": 90
-       },
-       "order_id": "o000003",
-       "picked_up_at": null,
-       "placed_at": 120,
-       "price": 8000,
-       "promised_by": 2800,
-       "ready_at": 420,
-       "restaurant_id": "r2",
-       "status": "dispatched"
-      }
-     },
-     "status": 201
-    },
-    "f4125257cf0d43f7a47e81675cd5f802": {
-     "body": "{\"at\":140,\"dropoff\":{\"x\":145,\"y\":140},\"price\":9000,\"restaurant_id\":\"r2\"}",
-     "path": "/orders",
-     "response": {
-      "error": {
-       "code": "no_capacity",
-       "message": "the service cannot take this order now"
-      }
-     },
-     "status": 409
-    }
-   },
-   "ops:": {
-    "029e39480f13425f8ce2b1bc647e9194": {
-     "body": "{\"at\":1240}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "0d55b13c06e84426ac7769d1e48eff5a": {
-     "body": "{\"at\":460}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "141b016e564c4c55be3df74a65ca6a30": {
-     "body": "{\"at\":940}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "1686aab38e9845ca8264ee1212672a62": {
-     "body": "{\"at\":580}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": [
-       {
-        "courier_id": "c1",
-        "order_id": "o000002"
-       }
-      ]
-     },
-     "status": 200
-    },
-    "19d7f00fc32443f8a88d0b7c981be5f0": {
-     "body": "{\"at\":1120}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "2b2a9db7be7c43e680c592722d7f2b24": {
-     "body": "{\"at\":340}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": [
-       {
-        "courier_id": "c2",
-        "order_id": "o000001"
-       }
-      ]
-     },
-     "status": 200
-    },
-    "363ccefa37f94824b7200834e0e0adb9": {
-     "body": "{\"at\":520}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "3b4151a1e0c144f79db13acc62414aa3": {
-     "body": "{\"at\":820}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "51315f41344645fd8ca8a631be756e28": {
-     "body": "{\"at\":700}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "577f07b200934e6ca8ec2c5fdbce2f22": {
-     "body": "{\"at\":400}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "59e1fd4c4ca14f56b4ca58bdb95b91f4": {
-     "body": "{\"at\":220}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "6281468d1925442d997c65c4f0c4339b": {
-     "body": "{\"at\":280}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "629182108dca44d7ae5d06ba02bd3b81": {
-     "body": "{\"at\":1180}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "8096d3d025424a70b287f3c2e9cde142": {
-     "body": "{\"at\":880}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "87d1bc3d3da3471197a3f77b29362dcd": {
-     "body": "{\"at\":760}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "a8cb7ff8129d4f6f8f924f97ffd29a24": {
-     "body": "{\"at\":640}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "ca5f64ccb98341a5b15f344351140990": {
-     "body": "{\"at\":1060}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "ebcc0c2f3aa240ab903406d4f6a25186": {
-     "body": "{\"at\":1000}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    },
-    "ef8f918f56394dcfb2288a3646e319a0": {
-     "body": "{\"at\":1300}",
-     "path": "/ticks",
-     "response": {
-      "dispatches": []
-     },
-     "status": 200
-    }
-   }
-  },
-  "state": {
-   "at": 1300,
-   "couriers": [
-    {
-     "courier_id": "c1",
-     "delivered_count": 0,
-     "order_id": "o000002",
-     "status": "to_dropoff",
-     "token": "tok-c1",
-     "x": 100,
-     "y": 100
-    },
-    {
-     "courier_id": "c2",
-     "delivered_count": 1,
-     "order_id": "o000004",
-     "status": "to_pickup",
-     "token": "tok-c2",
-     "x": 104,
-     "y": 112
-    },
-    {
-     "courier_id": "c3",
-     "delivered_count": 0,
-     "order_id": "o000003",
-     "status": "to_dropoff",
-     "token": "tok-c3",
-     "x": 140,
-     "y": 120
-    }
-   ],
-   "customers": [
-    {
-     "customer_id": "u1",
-     "token": "tok-u1"
-    },
-    {
-     "customer_id": "u2",
-     "token": "tok-u2"
-    }
-   ],
-   "ledger": [
-    {
-     "courier": 1040,
-     "courier_id": "c2",
-     "order_id": "o000001",
-     "platform": 1060,
-     "price": 7000,
-     "restaurant": 4900,
-     "restaurant_id": "r2"
-    }
-   ],
-   "next_order": 6,
-   "ops_token": "tok-ops",
-   "orders": [
-    {
-     "courier_id": "c2",
-     "customer_id": "u2",
-     "delivered_at": 1300,
-     "dispatched_at": 340,
-     "dx": 104,
-     "dy": 112,
-     "order_id": "o000001",
-     "picked_up_at": 400,
-     "placed_at": 100,
-     "price": 7000,
-     "promised_by": 2180,
-     "ready_at": 400,
-     "restaurant_id": "r2",
-     "status": "delivered"
-    },
-    {
-     "courier_id": "c1",
-     "customer_id": "u1",
-     "delivered_at": null,
-     "dispatched_at": 580,
-     "dx": 150,
-     "dy": 126,
-     "order_id": "o000002",
-     "picked_up_at": 760,
-     "placed_at": 110,
-     "price": 7500,
-     "promised_by": 3130,
-     "ready_at": 710,
-     "restaurant_id": "r1",
-     "status": "picked_up"
-    },
-    {
-     "courier_id": "c3",
-     "customer_id": "u2",
-     "delivered_at": null,
-     "dispatched_at": 120,
-     "dx": 96,
-     "dy": 90,
-     "order_id": "o000003",
-     "picked_up_at": 760,
-     "placed_at": 120,
-     "price": 8000,
-     "promised_by": 2800,
-     "ready_at": 420,
-     "restaurant_id": "r2",
-     "status": "picked_up"
-    },
-    {
-     "courier_id": "c2",
-     "customer_id": "u1",
-     "delivered_at": null,
-     "dispatched_at": 1300,
-     "dx": 130,
-     "dy": 100,
-     "order_id": "o000004",
-     "picked_up_at": null,
-     "placed_at": 130,
-     "price": 8500,
-     "promised_by": 2230,
-     "ready_at": 730,
-     "restaurant_id": "r1",
-     "status": "dispatched"
-    },
-    {
-     "courier_id": null,
-     "customer_id": "u2",
-     "delivered_at": null,
-     "dispatched_at": null,
-     "dx": 100,
-     "dy": 96,
-     "order_id": "o000005",
-     "picked_up_at": null,
-     "placed_at": 1300,
-     "price": 9000,
-     "promised_by": 2880,
-     "ready_at": 1900,
-     "restaurant_id": "r1",
-     "status": "placed"
-    }
-   ],
-   "plan": {
-    "queues": {
-     "c3": [
-      "o000005"
-     ]
-    }
-   },
-   "restaurants": [
-    {
-     "prep_seconds": 600,
-     "restaurant_id": "r1",
-     "x": 100,
-     "y": 100
-    },
-    {
-     "prep_seconds": 300,
-     "restaurant_id": "r2",
-     "x": 140,
-     "y": 120
-    }
-   ],
-   "seeded": true
-  },
-  "version": 1
- },
- "ledger": [
-  {
-   "courier": 1040,
-   "courier_id": "c2",
-   "order_id": "o000001",
-   "platform": 1060,
-   "price": 7000,
-   "restaurant": 4900,
-   "restaurant_id": "r2"
-  }
- ],
- "left_at": {
-  "c1": 760,
-  "c2": 1300,
-  "c3": 760
- },
- "orders": [
-  {
-   "courier_id": "c2",
-   "customer_id": "u2",
-   "delivered_at": 1300,
-   "dispatched_at": 340,
-   "dropoff": {
-    "x": 104,
-    "y": 112
-   },
-   "order_id": "o000001",
-   "picked_up_at": 400,
-   "placed_at": 100,
-   "price": 7000,
-   "promised_by": 2180,
-   "ready_at": 400,
-   "restaurant_id": "r2",
-   "status": "delivered"
-  },
-  {
-   "courier_id": "c1",
-   "customer_id": "u1",
-   "delivered_at": null,
-   "dispatched_at": 580,
-   "dropoff": {
-    "x": 150,
-    "y": 126
-   },
-   "order_id": "o000002",
-   "picked_up_at": 760,
-   "placed_at": 110,
-   "price": 7500,
-   "promised_by": 3130,
-   "ready_at": 710,
-   "restaurant_id": "r1",
-   "status": "picked_up"
-  },
-  {
-   "courier_id": "c3",
-   "customer_id": "u2",
-   "delivered_at": null,
-   "dispatched_at": 120,
-   "dropoff": {
-    "x": 96,
-    "y": 90
-   },
-   "order_id": "o000003",
-   "picked_up_at": 760,
-   "placed_at": 120,
-   "price": 8000,
-   "promised_by": 2800,
-   "ready_at": 420,
-   "restaurant_id": "r2",
-   "status": "picked_up"
-  },
-  {
-   "courier_id": "c2",
-   "customer_id": "u1",
-   "delivered_at": null,
-   "dispatched_at": 1300,
-   "dropoff": {
-    "x": 130,
-    "y": 100
-   },
-   "order_id": "o000004",
-   "picked_up_at": null,
-   "placed_at": 130,
-   "price": 8500,
-   "promised_by": 2230,
-   "ready_at": 730,
-   "restaurant_id": "r1",
-   "status": "dispatched"
-  },
-  {
-   "courier_id": null,
-   "customer_id": "u2",
-   "delivered_at": null,
-   "dispatched_at": null,
-   "dropoff": {
-    "x": 100,
-    "y": 96
-   },
-   "order_id": "o000005",
-   "picked_up_at": null,
-   "placed_at": 1300,
-   "price": 9000,
-   "promised_by": 2880,
-   "ready_at": 1900,
-   "restaurant_id": "r1",
-   "status": "placed"
-  }
- ],
  "reset": {
+  "restaurants": [
+   {
+    "restaurant_id": "r1",
+    "location": {
+     "x": 100,
+     "y": 100
+    },
+    "prep_seconds": 600
+   },
+   {
+    "restaurant_id": "r2",
+    "location": {
+     "x": 140,
+     "y": 120
+    },
+    "prep_seconds": 300
+   }
+  ],
   "couriers": [
    {
     "courier_id": "c1",
@@ -1141,33 +54,1120 @@
     "token": "tok-u2"
    }
   ],
-  "ops_token": "tok-ops",
-  "restaurants": [
-   {
-    "location": {
-     "x": 100,
+  "ops_token": "tok-ops"
+ },
+ "calls": [
+  {
+   "path": "/orders",
+   "token": "tok-u2",
+   "key": "a902620217144aa58d6c377de5ea0493",
+   "body": {
+    "restaurant_id": "r2",
+    "dropoff": {
+     "x": 104,
+     "y": 112
+    },
+    "price": 7000,
+    "at": 100
+   },
+   "status": 201,
+   "raw": "{\"order\":{\"order_id\":\"o000001\",\"customer_id\":\"u2\",\"restaurant_id\":\"r2\",\"dropoff\":{\"x\":104,\"y\":112},\"price\":7000,\"status\":\"placed\",\"placed_at\":100,\"ready_at\":400,\"promised_by\":2180,\"courier_id\":null,\"dispatched_at\":null,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[]}"
+  },
+  {
+   "path": "/orders",
+   "token": "tok-u1",
+   "key": "c90de0c8b0a04af8823fa7d8175dbc42",
+   "body": {
+    "restaurant_id": "r1",
+    "dropoff": {
+     "x": 150,
+     "y": 126
+    },
+    "price": 7500,
+    "at": 110
+   },
+   "status": 201,
+   "raw": "{\"order\":{\"order_id\":\"o000002\",\"customer_id\":\"u1\",\"restaurant_id\":\"r1\",\"dropoff\":{\"x\":150,\"y\":126},\"price\":7500,\"status\":\"placed\",\"placed_at\":110,\"ready_at\":710,\"promised_by\":3130,\"courier_id\":null,\"dispatched_at\":null,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[]}"
+  },
+  {
+   "path": "/orders",
+   "token": "tok-u2",
+   "key": "1ed0773d05944f1392050aa8a29fc147",
+   "body": {
+    "restaurant_id": "r2",
+    "dropoff": {
+     "x": 96,
+     "y": 90
+    },
+    "price": 8000,
+    "at": 120
+   },
+   "status": 201,
+   "raw": "{\"order\":{\"order_id\":\"o000003\",\"customer_id\":\"u2\",\"restaurant_id\":\"r2\",\"dropoff\":{\"x\":96,\"y\":90},\"price\":8000,\"status\":\"dispatched\",\"placed_at\":120,\"ready_at\":420,\"promised_by\":2800,\"courier_id\":\"c3\",\"dispatched_at\":120,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[{\"courier_id\":\"c3\",\"order_id\":\"o000003\"}]}"
+  },
+  {
+   "path": "/orders",
+   "token": "tok-u1",
+   "key": "73505a858a354dccba35ac7fdde25498",
+   "body": {
+    "restaurant_id": "r1",
+    "dropoff": {
+     "x": 130,
      "y": 100
     },
-    "prep_seconds": 600,
-    "restaurant_id": "r1"
+    "price": 8500,
+    "at": 130
    },
-   {
-    "location": {
-     "x": 140,
-     "y": 120
+   "status": 201,
+   "raw": "{\"order\":{\"order_id\":\"o000004\",\"customer_id\":\"u1\",\"restaurant_id\":\"r1\",\"dropoff\":{\"x\":130,\"y\":100},\"price\":8500,\"status\":\"placed\",\"placed_at\":130,\"ready_at\":730,\"promised_by\":2230,\"courier_id\":null,\"dispatched_at\":null,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[]}"
+  },
+  {
+   "path": "/orders",
+   "token": "tok-u2",
+   "key": "dbdc4eca9b4b4db5a666067e854fa3a4",
+   "body": {
+    "restaurant_id": "r2",
+    "dropoff": {
+     "x": 145,
+     "y": 140
     },
-    "prep_seconds": 300,
-    "restaurant_id": "r2"
-   }
-  ]
+    "price": 9000,
+    "at": 140
+   },
+   "status": 409,
+   "raw": "{\"error\":{\"code\":\"no_capacity\",\"message\":\"the service cannot take this order now\"}}"
+  },
+  {
+   "path": "/orders",
+   "token": "tok-u1",
+   "key": "a507988bb71a4a569e991cc910639760",
+   "body": {
+    "restaurant_id": "r1",
+    "dropoff": {
+     "x": 110,
+     "y": 130
+    },
+    "price": 9500,
+    "at": 150
+   },
+   "status": 409,
+   "raw": "{\"error\":{\"code\":\"no_capacity\",\"message\":\"the service cannot take this order now\"}}"
+  },
+  {
+   "path": "/orders",
+   "token": "tok-u1",
+   "key": "4bb75c9d0a8f487ba0ce7e713a01aa9a",
+   "body": {
+    "restaurant_id": "r1",
+    "dropoff": {
+     "x": 1,
+     "y": 1
+    },
+    "price": 5,
+    "at": 160
+   },
+   "status": 422,
+   "raw": "{\"error\":{\"code\":\"validation_failed\",\"message\":\"price is out of range\"}}"
+  },
+  {
+   "path": "/couriers/c1/reports",
+   "token": "tok-c1",
+   "key": "4f0997510c764852b6166ba9f3fdd165",
+   "body": {
+    "event": "delivered",
+    "order_id": "no-such-order",
+    "at": 160
+   },
+   "status": 409,
+   "raw": "{\"error\":{\"code\":\"wrong_order\",\"message\":\"that is not this courier's current order\"}}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "1d9af004364e41ecbe209e633b1be331",
+   "body": {
+    "at": 220
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "4ab8e69f6c96467ea4f499ca1ad276c4",
+   "body": {
+    "at": 280
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "03219317c8ea4e2984c893c00951e14f",
+   "body": {
+    "at": 340
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[{\"courier_id\":\"c2\",\"order_id\":\"o000001\"}]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "f2ce4e1500ff4209a8b8c1fc74540ae2",
+   "body": {
+    "at": 400
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/couriers/c2/reports",
+   "token": "tok-c2",
+   "key": "2fd1c6089d4f4c6cb1102eb977a3bd0c",
+   "body": {
+    "event": "picked_up",
+    "order_id": "o000001",
+    "at": 400
+   },
+   "status": 200,
+   "raw": "{\"courier\":{\"courier_id\":\"c2\",\"status\":\"to_dropoff\",\"location\":{\"x\":140,\"y\":120},\"order_id\":\"o000001\",\"delivered_count\":0},\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "e72fa6f2aa304535a1b6f2387c77d33c",
+   "body": {
+    "at": 460
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "b458a1f2825b40b780187ad7d1168035",
+   "body": {
+    "at": 520
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "6479b5995ae446258ad98b8cde8c424d",
+   "body": {
+    "at": 580
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[{\"courier_id\":\"c1\",\"order_id\":\"o000002\"}]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "f6b55c54f08b472e87d5a8e2d812bbdb",
+   "body": {
+    "at": 640
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "af4bc197a0ba4b28a735319b85f482a9",
+   "body": {
+    "at": 700
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "4d191a5ec1764e4c87ecea9903f188bf",
+   "body": {
+    "at": 760
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/couriers/c1/reports",
+   "token": "tok-c1",
+   "key": "97d8042aa4f94e0fac9f2725aebb95df",
+   "body": {
+    "event": "picked_up",
+    "order_id": "o000002",
+    "at": 760
+   },
+   "status": 200,
+   "raw": "{\"courier\":{\"courier_id\":\"c1\",\"status\":\"to_dropoff\",\"location\":{\"x\":100,\"y\":100},\"order_id\":\"o000002\",\"delivered_count\":0},\"dispatches\":[]}"
+  },
+  {
+   "path": "/couriers/c3/reports",
+   "token": "tok-c3",
+   "key": "9b0ce1aaac8a401aa7d4177763856819",
+   "body": {
+    "event": "picked_up",
+    "order_id": "o000003",
+    "at": 760
+   },
+   "status": 200,
+   "raw": "{\"courier\":{\"courier_id\":\"c3\",\"status\":\"to_dropoff\",\"location\":{\"x\":140,\"y\":120},\"order_id\":\"o000003\",\"delivered_count\":0},\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "a5ca1a55133a42479efaf9d672118925",
+   "body": {
+    "at": 820
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "e8705f5c14624997bdcf2e174936d009",
+   "body": {
+    "at": 880
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "63bd436e210f46918c39560e5ec7d9b8",
+   "body": {
+    "at": 940
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "8dd766c45a2f4820b36670c709db98f6",
+   "body": {
+    "at": 1000
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "947c9fab2ba3468bbaf69702d6d2f2f5",
+   "body": {
+    "at": 1060
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "9de8edbe7fc5463fb3c6b68d910bf467",
+   "body": {
+    "at": 1120
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "bf5879bdbf5b42bdbd3ac13e08b26757",
+   "body": {
+    "at": 1180
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "6d9f9a51c36d4e91bcec8741161a7014",
+   "body": {
+    "at": 1240
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/ticks",
+   "token": "tok-ops",
+   "key": "d2e1a82271394de0acf47155c4848cdb",
+   "body": {
+    "at": 1300
+   },
+   "status": 200,
+   "raw": "{\"dispatches\":[]}"
+  },
+  {
+   "path": "/couriers/c2/reports",
+   "token": "tok-c2",
+   "key": "5304e18be9034f728bbb7842e57c60f8",
+   "body": {
+    "event": "delivered",
+    "order_id": "o000001",
+    "at": 1300
+   },
+   "status": 200,
+   "raw": "{\"courier\":{\"courier_id\":\"c2\",\"status\":\"to_pickup\",\"location\":{\"x\":104,\"y\":112},\"order_id\":\"o000004\",\"delivered_count\":1},\"dispatches\":[{\"courier_id\":\"c2\",\"order_id\":\"o000004\"}]}"
+  },
+  {
+   "path": "/orders",
+   "token": "tok-u2",
+   "key": "6c75ef8824cb4446a9b428a8c8b643c1",
+   "body": {
+    "restaurant_id": "r1",
+    "dropoff": {
+     "x": 100,
+     "y": 96
+    },
+    "price": 9000,
+    "at": 1300
+   },
+   "status": 201,
+   "raw": "{\"order\":{\"order_id\":\"o000005\",\"customer_id\":\"u2\",\"restaurant_id\":\"r1\",\"dropoff\":{\"x\":100,\"y\":96},\"price\":9000,\"status\":\"placed\",\"placed_at\":1300,\"ready_at\":1900,\"promised_by\":2880,\"courier_id\":null,\"dispatched_at\":null,\"picked_up_at\":null,\"delivered_at\":null},\"dispatches\":[]}"
+  }
+ ],
+ "orders": [
+  {
+   "order_id": "o000001",
+   "customer_id": "u2",
+   "restaurant_id": "r2",
+   "dropoff": {
+    "x": 104,
+    "y": 112
+   },
+   "price": 7000,
+   "status": "delivered",
+   "placed_at": 100,
+   "ready_at": 400,
+   "promised_by": 2180,
+   "courier_id": "c2",
+   "dispatched_at": 340,
+   "picked_up_at": 400,
+   "delivered_at": 1300
+  },
+  {
+   "order_id": "o000002",
+   "customer_id": "u1",
+   "restaurant_id": "r1",
+   "dropoff": {
+    "x": 150,
+    "y": 126
+   },
+   "price": 7500,
+   "status": "picked_up",
+   "placed_at": 110,
+   "ready_at": 710,
+   "promised_by": 3130,
+   "courier_id": "c1",
+   "dispatched_at": 580,
+   "picked_up_at": 760,
+   "delivered_at": null
+  },
+  {
+   "order_id": "o000003",
+   "customer_id": "u2",
+   "restaurant_id": "r2",
+   "dropoff": {
+    "x": 96,
+    "y": 90
+   },
+   "price": 8000,
+   "status": "picked_up",
+   "placed_at": 120,
+   "ready_at": 420,
+   "promised_by": 2800,
+   "courier_id": "c3",
+   "dispatched_at": 120,
+   "picked_up_at": 760,
+   "delivered_at": null
+  },
+  {
+   "order_id": "o000004",
+   "customer_id": "u1",
+   "restaurant_id": "r1",
+   "dropoff": {
+    "x": 130,
+    "y": 100
+   },
+   "price": 8500,
+   "status": "dispatched",
+   "placed_at": 130,
+   "ready_at": 730,
+   "promised_by": 2230,
+   "courier_id": "c2",
+   "dispatched_at": 1300,
+   "picked_up_at": null,
+   "delivered_at": null
+  },
+  {
+   "order_id": "o000005",
+   "customer_id": "u2",
+   "restaurant_id": "r1",
+   "dropoff": {
+    "x": 100,
+    "y": 96
+   },
+   "price": 9000,
+   "status": "placed",
+   "placed_at": 1300,
+   "ready_at": 1900,
+   "promised_by": 2880,
+   "courier_id": null,
+   "dispatched_at": null,
+   "picked_up_at": null,
+   "delivered_at": null
+  }
+ ],
+ "couriers": {
+  "c1": {
+   "courier_id": "c1",
+   "status": "to_dropoff",
+   "location": {
+    "x": 100,
+    "y": 100
+   },
+   "order_id": "o000002",
+   "delivered_count": 0
+  },
+  "c2": {
+   "courier_id": "c2",
+   "status": "to_pickup",
+   "location": {
+    "x": 104,
+    "y": 112
+   },
+   "order_id": "o000004",
+   "delivered_count": 1
+  },
+  "c3": {
+   "courier_id": "c3",
+   "status": "to_dropoff",
+   "location": {
+    "x": 140,
+    "y": 120
+   },
+   "order_id": "o000003",
+   "delivered_count": 0
+  }
  },
+ "ledger": [
+  {
+   "order_id": "o000001",
+   "courier_id": "c2",
+   "restaurant_id": "r2",
+   "price": 7000,
+   "restaurant": 4900,
+   "courier": 1040,
+   "platform": 1060
+  }
+ ],
  "summary": {
-  "accepted": 5,
   "at": 1300,
-  "courier_total": 1040,
+  "accepted": 5,
   "delivered": 1,
-  "platform_total": 1060,
+  "value": 7000,
   "restaurant_total": 4900,
-  "value": 7000
+  "courier_total": 1040,
+  "platform_total": 1060
+ },
+ "left_at": {
+  "c3": 760,
+  "c1": 760,
+  "c2": 1300
+ },
+ "export": {
+  "format": "dispatch-export",
+  "version": 1,
+  "state": {
+   "restaurants": [
+    {
+     "restaurant_id": "r1",
+     "x": 100,
+     "y": 100,
+     "prep_seconds": 600
+    },
+    {
+     "restaurant_id": "r2",
+     "x": 140,
+     "y": 120,
+     "prep_seconds": 300
+    }
+   ],
+   "couriers": [
+    {
+     "courier_id": "c1",
+     "token": "tok-c1",
+     "x": 100,
+     "y": 100,
+     "status": "to_dropoff",
+     "order_id": "o000002",
+     "delivered_count": 0
+    },
+    {
+     "courier_id": "c2",
+     "token": "tok-c2",
+     "x": 104,
+     "y": 112,
+     "status": "to_pickup",
+     "order_id": "o000004",
+     "delivered_count": 1
+    },
+    {
+     "courier_id": "c3",
+     "token": "tok-c3",
+     "x": 140,
+     "y": 120,
+     "status": "to_dropoff",
+     "order_id": "o000003",
+     "delivered_count": 0
+    }
+   ],
+   "customers": [
+    {
+     "customer_id": "u1",
+     "token": "tok-u1"
+    },
+    {
+     "customer_id": "u2",
+     "token": "tok-u2"
+    }
+   ],
+   "ops_token": "tok-ops",
+   "orders": [
+    {
+     "order_id": "o000001",
+     "customer_id": "u2",
+     "restaurant_id": "r2",
+     "dx": 104,
+     "dy": 112,
+     "price": 7000,
+     "placed_at": 100,
+     "ready_at": 400,
+     "promised_by": 2180,
+     "status": "delivered",
+     "courier_id": "c2",
+     "dispatched_at": 340,
+     "picked_up_at": 400,
+     "delivered_at": 1300
+    },
+    {
+     "order_id": "o000002",
+     "customer_id": "u1",
+     "restaurant_id": "r1",
+     "dx": 150,
+     "dy": 126,
+     "price": 7500,
+     "placed_at": 110,
+     "ready_at": 710,
+     "promised_by": 3130,
+     "status": "picked_up",
+     "courier_id": "c1",
+     "dispatched_at": 580,
+     "picked_up_at": 760,
+     "delivered_at": null
+    },
+    {
+     "order_id": "o000003",
+     "customer_id": "u2",
+     "restaurant_id": "r2",
+     "dx": 96,
+     "dy": 90,
+     "price": 8000,
+     "placed_at": 120,
+     "ready_at": 420,
+     "promised_by": 2800,
+     "status": "picked_up",
+     "courier_id": "c3",
+     "dispatched_at": 120,
+     "picked_up_at": 760,
+     "delivered_at": null
+    },
+    {
+     "order_id": "o000004",
+     "customer_id": "u1",
+     "restaurant_id": "r1",
+     "dx": 130,
+     "dy": 100,
+     "price": 8500,
+     "placed_at": 130,
+     "ready_at": 730,
+     "promised_by": 2230,
+     "status": "dispatched",
+     "courier_id": "c2",
+     "dispatched_at": 1300,
+     "picked_up_at": null,
+     "delivered_at": null
+    },
+    {
+     "order_id": "o000005",
+     "customer_id": "u2",
+     "restaurant_id": "r1",
+     "dx": 100,
+     "dy": 96,
+     "price": 9000,
+     "placed_at": 1300,
+     "ready_at": 1900,
+     "promised_by": 2880,
+     "status": "placed",
+     "courier_id": null,
+     "dispatched_at": null,
+     "picked_up_at": null,
+     "delivered_at": null
+    }
+   ],
+   "ledger": [
+    {
+     "order_id": "o000001",
+     "courier_id": "c2",
+     "restaurant_id": "r2",
+     "price": 7000,
+     "restaurant": 4900,
+     "courier": 1040,
+     "platform": 1060
+    }
+   ],
+   "at": 1300,
+   "next_order": 6,
+   "plan": {
+    "queues": {
+     "c3": [
+      "o000005"
+     ]
+    }
+   },
+   "seeded": true
+  },
+  "responses": {
+   "customer:u2": {
+    "a902620217144aa58d6c377de5ea0493": {
+     "path": "/orders",
+     "body": "{\"at\":100,\"dropoff\":{\"x\":104,\"y\":112},\"price\":7000,\"restaurant_id\":\"r2\"}",
+     "status": 201,
+     "response": {
+      "order": {
+       "order_id": "o000001",
+       "customer_id": "u2",
+       "restaurant_id": "r2",
+       "dropoff": {
+        "x": 104,
+        "y": 112
+       },
+       "price": 7000,
+       "status": "placed",
+       "placed_at": 100,
+       "ready_at": 400,
+       "promised_by": 2180,
+       "courier_id": null,
+       "dispatched_at": null,
+       "picked_up_at": null,
+       "delivered_at": null
+      },
+      "dispatches": []
+     }
+    },
+    "1ed0773d05944f1392050aa8a29fc147": {
+     "path": "/orders",
+     "body": "{\"at\":120,\"dropoff\":{\"x\":96,\"y\":90},\"price\":8000,\"restaurant_id\":\"r2\"}",
+     "status": 201,
+     "response": {
+      "order": {
+       "order_id": "o000003",
+       "customer_id": "u2",
+       "restaurant_id": "r2",
+       "dropoff": {
+        "x": 96,
+        "y": 90
+       },
+       "price": 8000,
+       "status": "dispatched",
+       "placed_at": 120,
+       "ready_at": 420,
+       "promised_by": 2800,
+       "courier_id": "c3",
+       "dispatched_at": 120,
+       "picked_up_at": null,
+       "delivered_at": null
+      },
+      "dispatches": [
+       {
+        "courier_id": "c3",
+        "order_id": "o000003"
+       }
+      ]
+     }
+    },
+    "dbdc4eca9b4b4db5a666067e854fa3a4": {
+     "path": "/orders",
+     "body": "{\"at\":140,\"dropoff\":{\"x\":145,\"y\":140},\"price\":9000,\"restaurant_id\":\"r2\"}",
+     "status": 409,
+     "response": {
+      "error": {
+       "code": "no_capacity",
+       "message": "the service cannot take this order now"
+      }
+     }
+    },
+    "6c75ef8824cb4446a9b428a8c8b643c1": {
+     "path": "/orders",
+     "body": "{\"at\":1300,\"dropoff\":{\"x\":100,\"y\":96},\"price\":9000,\"restaurant_id\":\"r1\"}",
+     "status": 201,
+     "response": {
+      "order": {
+       "order_id": "o000005",
+       "customer_id": "u2",
+       "restaurant_id": "r1",
+       "dropoff": {
+        "x": 100,
+        "y": 96
+       },
+       "price": 9000,
+       "status": "placed",
+       "placed_at": 1300,
+       "ready_at": 1900,
+       "promised_by": 2880,
+       "courier_id": null,
+       "dispatched_at": null,
+       "picked_up_at": null,
+       "delivered_at": null
+      },
+      "dispatches": []
+     }
+    }
+   },
+   "customer:u1": {
+    "c90de0c8b0a04af8823fa7d8175dbc42": {
+     "path": "/orders",
+     "body": "{\"at\":110,\"dropoff\":{\"x\":150,\"y\":126},\"price\":7500,\"restaurant_id\":\"r1\"}",
+     "status": 201,
+     "response": {
+      "order": {
+       "order_id": "o000002",
+       "customer_id": "u1",
+       "restaurant_id": "r1",
+       "dropoff": {
+        "x": 150,
+        "y": 126
+       },
+       "price": 7500,
+       "status": "placed",
+       "placed_at": 110,
+       "ready_at": 710,
+       "promised_by": 3130,
+       "courier_id": null,
+       "dispatched_at": null,
+       "picked_up_at": null,
+       "delivered_at": null
+      },
+      "dispatches": []
+     }
+    },
+    "73505a858a354dccba35ac7fdde25498": {
+     "path": "/orders",
+     "body": "{\"at\":130,\"dropoff\":{\"x\":130,\"y\":100},\"price\":8500,\"restaurant_id\":\"r1\"}",
+     "status": 201,
+     "response": {
+      "order": {
+       "order_id": "o000004",
+       "customer_id": "u1",
+       "restaurant_id": "r1",
+       "dropoff": {
+        "x": 130,
+        "y": 100
+       },
+       "price": 8500,
+       "status": "placed",
+       "placed_at": 130,
+       "ready_at": 730,
+       "promised_by": 2230,
+       "courier_id": null,
+       "dispatched_at": null,
+       "picked_up_at": null,
+       "delivered_at": null
+      },
+      "dispatches": []
+     }
+    },
+    "a507988bb71a4a569e991cc910639760": {
+     "path": "/orders",
+     "body": "{\"at\":150,\"dropoff\":{\"x\":110,\"y\":130},\"price\":9500,\"restaurant_id\":\"r1\"}",
+     "status": 409,
+     "response": {
+      "error": {
+       "code": "no_capacity",
+       "message": "the service cannot take this order now"
+      }
+     }
+    }
+   },
+   "courier:c1": {
+    "4f0997510c764852b6166ba9f3fdd165": {
+     "path": "/couriers/c1/reports",
+     "body": "{\"at\":160,\"event\":\"delivered\",\"order_id\":\"no-such-order\"}",
+     "status": 409,
+     "response": {
+      "error": {
+       "code": "wrong_order",
+       "message": "that is not this courier's current order"
+      }
+     }
+    },
+    "97d8042aa4f94e0fac9f2725aebb95df": {
+     "path": "/couriers/c1/reports",
+     "body": "{\"at\":760,\"event\":\"picked_up\",\"order_id\":\"o000002\"}",
+     "status": 200,
+     "response": {
+      "courier": {
+       "courier_id": "c1",
+       "status": "to_dropoff",
+       "location": {
+        "x": 100,
+        "y": 100
+       },
+       "order_id": "o000002",
+       "delivered_count": 0
+      },
+      "dispatches": []
+     }
+    }
+   },
+   "ops:": {
+    "1d9af004364e41ecbe209e633b1be331": {
+     "path": "/ticks",
+     "body": "{\"at\":220}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "4ab8e69f6c96467ea4f499ca1ad276c4": {
+     "path": "/ticks",
+     "body": "{\"at\":280}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "03219317c8ea4e2984c893c00951e14f": {
+     "path": "/ticks",
+     "body": "{\"at\":340}",
+     "status": 200,
+     "response": {
+      "dispatches": [
+       {
+        "courier_id": "c2",
+        "order_id": "o000001"
+       }
+      ]
+     }
+    },
+    "f2ce4e1500ff4209a8b8c1fc74540ae2": {
+     "path": "/ticks",
+     "body": "{\"at\":400}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "e72fa6f2aa304535a1b6f2387c77d33c": {
+     "path": "/ticks",
+     "body": "{\"at\":460}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "b458a1f2825b40b780187ad7d1168035": {
+     "path": "/ticks",
+     "body": "{\"at\":520}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "6479b5995ae446258ad98b8cde8c424d": {
+     "path": "/ticks",
+     "body": "{\"at\":580}",
+     "status": 200,
+     "response": {
+      "dispatches": [
+       {
+        "courier_id": "c1",
+        "order_id": "o000002"
+       }
+      ]
+     }
+    },
+    "f6b55c54f08b472e87d5a8e2d812bbdb": {
+     "path": "/ticks",
+     "body": "{\"at\":640}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "af4bc197a0ba4b28a735319b85f482a9": {
+     "path": "/ticks",
+     "body": "{\"at\":700}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "4d191a5ec1764e4c87ecea9903f188bf": {
+     "path": "/ticks",
+     "body": "{\"at\":760}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "a5ca1a55133a42479efaf9d672118925": {
+     "path": "/ticks",
+     "body": "{\"at\":820}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "e8705f5c14624997bdcf2e174936d009": {
+     "path": "/ticks",
+     "body": "{\"at\":880}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "63bd436e210f46918c39560e5ec7d9b8": {
+     "path": "/ticks",
+     "body": "{\"at\":940}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "8dd766c45a2f4820b36670c709db98f6": {
+     "path": "/ticks",
+     "body": "{\"at\":1000}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "947c9fab2ba3468bbaf69702d6d2f2f5": {
+     "path": "/ticks",
+     "body": "{\"at\":1060}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "9de8edbe7fc5463fb3c6b68d910bf467": {
+     "path": "/ticks",
+     "body": "{\"at\":1120}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "bf5879bdbf5b42bdbd3ac13e08b26757": {
+     "path": "/ticks",
+     "body": "{\"at\":1180}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "6d9f9a51c36d4e91bcec8741161a7014": {
+     "path": "/ticks",
+     "body": "{\"at\":1240}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    },
+    "d2e1a82271394de0acf47155c4848cdb": {
+     "path": "/ticks",
+     "body": "{\"at\":1300}",
+     "status": 200,
+     "response": {
+      "dispatches": []
+     }
+    }
+   },
+   "courier:c2": {
+    "2fd1c6089d4f4c6cb1102eb977a3bd0c": {
+     "path": "/couriers/c2/reports",
+     "body": "{\"at\":400,\"event\":\"picked_up\",\"order_id\":\"o000001\"}",
+     "status": 200,
+     "response": {
+      "courier": {
+       "courier_id": "c2",
+       "status": "to_dropoff",
+       "location": {
+        "x": 140,
+        "y": 120
+       },
+       "order_id": "o000001",
+       "delivered_count": 0
+      },
+      "dispatches": []
+     }
+    },
+    "5304e18be9034f728bbb7842e57c60f8": {
+     "path": "/couriers/c2/reports",
+     "body": "{\"at\":1300,\"event\":\"delivered\",\"order_id\":\"o000001\"}",
+     "status": 200,
+     "response": {
+      "courier": {
+       "courier_id": "c2",
+       "status": "to_pickup",
+       "location": {
+        "x": 104,
+        "y": 112
+       },
+       "order_id": "o000004",
+       "delivered_count": 1
+      },
+      "dispatches": [
+       {
+        "courier_id": "c2",
+        "order_id": "o000004"
+       }
+      ]
+     }
+    }
+   },
+   "courier:c3": {
+    "9b0ce1aaac8a401aa7d4177763856819": {
+     "path": "/couriers/c3/reports",
+     "body": "{\"at\":760,\"event\":\"picked_up\",\"order_id\":\"o000003\"}",
+     "status": 200,
+     "response": {
+      "courier": {
+       "courier_id": "c3",
+       "status": "to_dropoff",
+       "location": {
+        "x": 140,
+        "y": 120
+       },
+       "order_id": "o000003",
+       "delivered_count": 0
+      },
+      "dispatches": []
+     }
+    }
+   }
+  },
+  "checksum": "0e8f4cf66e7f29adcc4b3744db994d0ad8fcff48f0462c0b77eb0fbc007c1a9e"
  }
 }

@@ -146,7 +146,7 @@ def main():  # pylint: disable=too-many-locals
            "left_at": {cid: left[cid] for cid in held},
            "export": rec.http.get("/_test/export").json()}
     with open(args.out, "w", encoding="utf-8") as out:
-        json.dump(doc, out, indent=1, sort_keys=True)
+        json.dump(doc, out, indent=1)        # key order kept: answers replay byte-exact
         out.write("\n")
     print("statuses:", statuses, "calls:", len(rec.calls), "at:", at)
 
