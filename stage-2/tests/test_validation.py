@@ -141,7 +141,8 @@ def test_reset_clears_the_day(svc):
     expect(svc.order(order["order_id"]), 404)
     c = expect(svc.courier("c1"), 200).json()
     assert c == {"courier_id": "c1", "status": "idle", "location": C1["location"],
-                 "order_id": None, "delivered_count": 0}
+                 "order_id": None, "delivered_count": 0, "capacity": 1, "order_ids": [],
+                 "route": []}
     expect(svc.tick(60), 200)     # highest at is 0 again
 
 

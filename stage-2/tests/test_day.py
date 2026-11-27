@@ -1,5 +1,7 @@
 """Whole days played against the service with the kickoff simulator, which checks the §1
-rules after every request and audits the service's records against what happened.
+rules after every request and audits the service's records against what happened. The days
+are stage-2 days: every courier has a capacity of 1, 2 or 3, and the audit also compares
+capacity, order_ids, routes, shared-travel pay and the `as_of` readings.
 
 Needs DISPATCH_WORLD: the folder holding the kickoff's `world.py`
 (tlv-buildathon-2026/challenges/dispatch/test). DISPATCH_FULL=1 also plays a day at the
@@ -23,10 +25,10 @@ if WORLD:
 
 
 def play(seed, **size):
-    day = sim.make_day(seed, stage=1, **size)
+    day = sim.make_day(seed, stage=2, **size)
     http = sim.Http(BASE_URL)
     try:
-        played = sim.World(day, http, stage=1)
+        played = sim.World(day, http, stage=2)
         played.play()
         sim.audit(played)
         return played, http.slowest
@@ -43,10 +45,10 @@ def test_a_day_plays_by_the_rules_and_adds_up(svc, seed, orders, couriers):
 
 
 def test_a_day_after_a_state_transfer_carries_on(svc):
-    day = sim.make_day(21, stage=1, orders=300, couriers=20, restaurants=40, length=21_600)
+    day = sim.make_day(21, stage=2, orders=300, couriers=20, restaurants=40, length=21_600)
     http = sim.Http(BASE_URL)
     try:
-        played = sim.World(day, http, stage=1)
+        played = sim.World(day, http, stage=2)
         while not played.finished() and played.result.at < 10_000:
             played.step()
         doc = expect(svc.req("GET", "/_test/export"), 200).json()
@@ -61,6 +63,19 @@ def test_a_day_after_a_state_transfer_carries_on(svc):
 @pytest.mark.skipif(os.environ.get("DISPATCH_FULL") != "1", reason="set DISPATCH_FULL=1")
 def test_full_volume_day_stays_within_limits(svc):
     played, slowest = play(31, orders=5000, couriers=200, restaurants=300)
+    assert slowest < LIMIT, slowest
+    # The largest capacity the spec allows, on every courier: the most stops per route.
+    day = sim.make_day(32, stage=2, orders=5000, couriers=200, restaurants=300)
+    for courier in day["reset"]["couriers"]:
+        courier["capacity"] = 4
+    http = sim.Http(BASE_URL)
+    try:
+        world = sim.World(day, http, stage=2)
+        world.play()
+        sim.audit(world)
+        slowest = http.slowest
+    finally:
+        http.close()
     assert slowest < LIMIT, slowest
     started = time.monotonic()
     resp = svc.req("GET", "/_test/export", timeout=5)
