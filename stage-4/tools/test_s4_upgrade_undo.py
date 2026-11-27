@@ -12,6 +12,7 @@ test_s4_undo: r1 at (100, 100), c1 (capacity 3) at (90, 100); the dropoff is (11
 """
 from __future__ import annotations
 
+import copy
 import json
 import pathlib
 import sys
@@ -162,3 +163,117 @@ def test_a_stage_1_document_derives_its_reports_and_an_undo_puts_a_delivery_back
     assert body["courier"]["route"][0] == {"order_id": kept["order_id"], "action": "dropoff"}
     assert get("/summary")["delivered"] == summary["delivered"] - 1
     assert len(get("/ledger")["entries"]) == entries - 1
+
+
+def refused_after_import(tmp_path, svc, order_id, edit=None, name="refused"):
+    """`svc`'s day imported as a stage-3 document (`edit`ed first, if given): c1 keeps no
+    report to undo, so the undo is `409 wrong_state` and changes nothing."""
+    doc = copy.deepcopy(read(svc, "/_test/export"))     # the edit must not reach `svc`
+    if edit:
+        edit(doc)
+    other = Service(str(tmp_path / name), "greedy")
+    other.policy = svc.policy
+    status, body = call(other, "POST", "/_test/import", body=strip(doc))
+    assert status == 204, body
+    assert svc.state.couriers["c1"].last_report is not None
+    assert other.state.couriers["c1"].last_report is None
+    before = other.state.to_dict()
+    refused(undo(other, order_id, other.state.at + 10), 409, "wrong_state")
+    assert other.state.to_dict() == before
+
+
+def stored_reports(doc, order_id, event):
+    """The keys of the stored answers to c1's `event` report of `order_id`."""
+    scope = doc["responses"]["courier:c1"]
+    return scope, [k for k, stored in scope.items()
+                   if stored["path"] == "/couriers/c1/reports"
+                   and (json.loads(stored["body"]).get("event"),
+                        json.loads(stored["body"]).get("order_id")) == (event, order_id)]
+
+
+def test_two_stops_at_the_reports_second_leave_no_report_to_undo(tmp_path):
+    """o2 and o3 are picked up at 710, after o1 at 700: which came last is not exported."""
+    svc = town(tmp_path)
+    dispatched(svc, 0, O1, O2, O3)
+    pickups_first(svc, 10, O1, O2, O3)
+    ok(report(svc, "picked_up", O1, 700))
+    ok(report(svc, "picked_up", O2, 710))
+    ok(report(svc, "picked_up", O3, 710))
+    refused_after_import(tmp_path, svc, O3)
+
+
+def test_two_places_at_the_second_before_leave_no_report_to_undo(tmp_path):
+    """o1 is picked up and delivered at the same second, so where c1 set out from for o2's
+    pickup (r1 or o1's dropoff) is not exported."""
+    svc = town(tmp_path)
+    dispatched(svc, 0, O1, O2)
+    svc.policy.next.append(([], {"c1": [{"order_id": O1, "action": "pickup"},
+                                        {"order_id": O1, "action": "dropoff"},
+                                        {"order_id": O2, "action": "pickup"},
+                                        {"order_id": O2, "action": "dropoff"}]}))
+    tick(svc, 10)
+    ok(report(svc, "picked_up", O1, 700))
+    ok(report(svc, "delivered", O1, 700))
+    ok(report(svc, "picked_up", O2, 1000))
+    refused_after_import(tmp_path, svc, O2)
+
+
+def test_a_report_without_exactly_one_stored_answer_leaves_no_report_to_undo(tmp_path):
+    """The earlier stages keep every answer and accept a stop once, so only a hand-edited
+    document lacks the answer to the last report or holds it twice; either way what the
+    report changed is not known exactly."""
+    svc = town(tmp_path)
+    dispatched(svc, 0, O1)
+    ok(report(svc, "picked_up", O1, 700))
+    ok(report(svc, "delivered", O1, 1000))
+
+    def dropped(doc):
+        scope, keys = stored_reports(doc, O1, "delivered")
+        assert len(keys) == 1
+        del scope[keys[0]]
+
+    def doubled(doc):
+        scope, keys = stored_reports(doc, O1, "delivered")
+        scope["another-key"] = dict(scope[keys[0]])
+
+    refused_after_import(tmp_path, svc, O1, dropped, "dropped")
+    refused_after_import(tmp_path, svc, O1, doubled, "doubled")
+
+
+def test_a_dispatch_tie_no_stored_answer_settles_leaves_no_report_to_undo(tmp_path):
+    """o1 and o2 are dispatched at the same second, o2 second, and o2 is delivered first:
+    its place before o1 or after it is in no stored answer but that of its own pickup,
+    which this hand-edited document lacks."""
+    svc = town(tmp_path)
+    dispatched(svc, 0, O1, O2)
+    svc.policy.next.append(([], {"c1": [{"order_id": O1, "action": "pickup"},
+                                        {"order_id": O2, "action": "pickup"},
+                                        {"order_id": O2, "action": "dropoff"},
+                                        {"order_id": O1, "action": "dropoff"}]}))
+    tick(svc, 10)
+    ok(report(svc, "picked_up", O1, 700))
+    ok(report(svc, "picked_up", O2, 710))
+    ok(report(svc, "delivered", O2, 1000))
+    assert svc.state.couriers["c1"].last_report["index"] == 1
+
+    def unsettled(doc):
+        for order_id in (O1, O2):           # each pickup's answer lists both orders
+            scope, keys = stored_reports(doc, order_id, "picked_up")
+            del scope[keys[0]]
+
+    refused_after_import(tmp_path, svc, O2, unsettled)
+
+
+def test_a_courier_not_at_its_last_stop_leaves_no_report_to_undo(tmp_path):
+    """The earlier stages leave a courier where its last report put it, so only a hand-edited
+    document has it elsewhere; the report it names is then not the one that was made last."""
+    svc = town(tmp_path)
+    dispatched(svc, 0, O1)
+    ok(report(svc, "picked_up", O1, 700))
+    ok(report(svc, "delivered", O1, 1000))
+
+    def moved(doc):
+        courier = next(c for c in doc["state"]["couriers"] if c["courier_id"] == "c1")
+        courier["x"] += 1
+
+    refused_after_import(tmp_path, svc, O1, moved)

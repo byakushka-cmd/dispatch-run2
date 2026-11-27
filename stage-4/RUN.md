@@ -410,12 +410,18 @@ stage-4 work builds on, and it changes no answer:
   - the courier's first stop of the day, since where it started is not exported;
   - two stops at the report's second;
   - two stops at different places at the second before it;
-  - a report whose answer is not stored;
+  - a report without exactly one stored answer;
   - a delivered order dispatched at the same second as another one held, with no stored
-    answer listing both.
+    answer listing both;
+  - a courier that is not at the place of the stop the report names.
+
+  The first three can arise on a real day. The earlier stages keep every answer, accept a stop
+  once and leave a courier at its last stop, so only a hand-edited document reaches the last
+  three; they are a second line of defence.
 
   `tools/test_s4_upgrade_undo.py` plays days here and imports them as stage-3 documents. It
-  checks that the derived record is the kept one and that both services undo alike.
+  checks that the derived record is the kept one and that both services undo alike. It also
+  has one day for each case above, where that guard alone decides.
 
 ### Two-restaurant orders (stage 4)
 
