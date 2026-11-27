@@ -8,6 +8,8 @@
 "use strict";
 
 const SOON = 600;            // "due soon": promised within the next 10 minutes
+const SHIFT_ENDING = 1800;   // "ends in N min": a shift ending within the next 30 minutes
+const SHIFT_STARTING = 3600; // "starts in N min": a shift starting within the next hour
 const PAGE = 200;            // the API's largest page
 const MAX_PAGES = 50;        // a bound on reading the undelivered orders for attention
 const ALERTS_SHOWN = 8;      // attention items shown before "show all"
@@ -33,6 +35,12 @@ function clock(seconds) {
   const s = Math.max(0, Math.floor(seconds));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return [h, m, r].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
+// A time of day as HH:MM, or HH:MM:SS when it does not fall on a whole minute.
+function hm(seconds) {
+  const full = clock(seconds);
+  return seconds % 60 === 0 ? full.slice(0, 5) : full;
 }
 
 function duration(seconds) {
@@ -294,53 +302,85 @@ function urgency(order, at) {
   return order.promised_by - at;    // negative: late by that many seconds
 }
 
+// How late the delivery estimate says the order will be, in seconds; 0 or less: on time.
+function predictedLate(order) {
+  return order.eta === null || order.eta === undefined ? 0 : order.eta - order.promised_by;
+}
+
+// Which attention kind an undelivered order is, or null when it needs none:
+// "late" (its promised time has passed), "risk" (its estimate is past its promised time)
+// or "soon" (promised within the next 10 minutes).
+function attentionKind(order, at) {
+  if (urgency(order, at) < 0) return "late";
+  if (predictedLate(order) > 0) return "risk";
+  if (urgency(order, at) <= SOON) return "soon";
+  return null;
+}
+
+const KIND_RANK = { late: 0, risk: 1, soon: 2 };
+
 function renderAlerts(day) {
   const at = day.summary.at;
+  // Most urgent first: late (longest overdue first), then will be late (earliest promise
+  // first), then due soon (earliest promise first).
   const items = day.open
-    .filter((o) => urgency(o, at) <= SOON)
-    .sort((a, b) => urgency(a, at) - urgency(b, at) || (a.order_id < b.order_id ? -1 : 1));
-  const late = items.filter((o) => urgency(o, at) < 0);
-  const soon = items.filter((o) => urgency(o, at) >= 0);
+    .filter((o) => attentionKind(o, at) !== null)
+    .sort((a, b) => KIND_RANK[attentionKind(a, at)] - KIND_RANK[attentionKind(b, at)]
+      || urgency(a, at) - urgency(b, at) || (a.order_id < b.order_id ? -1 : 1));
+  const late = items.filter((o) => attentionKind(o, at) === "late");
+  const risk = items.filter((o) => attentionKind(o, at) === "risk");
+  const soon = items.filter((o) => attentionKind(o, at) === "soon");
   $("n-all").textContent = String(items.length);
   $("n-late").textContent = String(late.length);
+  $("n-risk").textContent = String(risk.length);
   $("n-soon").textContent = String(soon.length);
   const panel = document.querySelector(".attention");
   panel.classList.toggle("late", late.length > 0);
-  panel.classList.toggle("soon", late.length === 0 && soon.length > 0);
+  panel.classList.toggle("risk", late.length === 0 && risk.length > 0);
+  panel.classList.toggle("soon", late.length === 0 && risk.length === 0 && soon.length > 0);
   for (const chip of document.querySelectorAll(".attention .chip")) {
     chip.setAttribute("aria-pressed", String(chip.dataset.kind === view.alertKind));
   }
-  const chosen = view.alertKind === "late" ? late : view.alertKind === "soon" ? soon : items;
+  const chosen = { late, risk, soon }[view.alertKind] || items;
   const shown = view.alertsAll ? chosen : chosen.slice(0, ALERTS_SHOWN);
   const list = $("alerts");
   list.replaceChildren(...shown.map((o) => alertItem(o, at)));
   const empty = $("alerts-empty");
   empty.hidden = chosen.length > 0;
   if (day.open.length === 0) empty.textContent = "Nothing needs attention: no order is waiting or on its way.";
-  else if (items.length === 0) empty.textContent = "Nothing needs attention: every undelivered order is more than 10 minutes from its promised time.";
+  else if (items.length === 0) empty.textContent = "Nothing needs attention: every undelivered order is more than 10 minutes from its promised time, and none is estimated to arrive late.";
   else empty.textContent = "None of this kind right now.";
   const more = $("alerts-more");
   more.hidden = chosen.length <= ALERTS_SHOWN;
   more.textContent = view.alertsAll ? "Show fewer" : `Show all ${chosen.length}`;
 }
 
+const BADGES = { late: "Late", risk: "Will be late", soon: "Due soon" };
+
 function alertItem(order, at) {
   const left = urgency(order, at);
-  const isLate = left < 0;
-  const when = isLate ? `late by ${duration(left)}` : left === 0 ? "due now" : `due in ${duration(left)}`;
+  const kind = attentionKind(order, at);
+  let when;
+  if (kind === "late") when = `late by ${duration(left)}`;
+  else if (kind === "risk") when = `estimated ${duration(predictedLate(order))} late`;
+  else when = left === 0 ? "due now" : `due in ${duration(left)}`;
   const who = order.courier_id ? `courier ${order.courier_id}` : "no courier yet";
   const facts = el("dl", { class: "facts" },
     el("dt", { text: "Status" }), el("dd", { text: `${ORDER_WORDS[order.status]} (${order.status})` }),
     el("dt", { text: "Courier" }), el("dd", { text: order.courier_id || "none yet" }),
     el("dt", { text: "Restaurant" }), el("dd", { text: order.restaurant_id }),
     el("dt", { text: "Placed" }), el("dd", { text: clock(order.placed_at) }),
+    isScheduled(order) ? el("dt", { text: "Booked for" }) : null,
+    isScheduled(order) ? el("dd", { text: `${clock(order.scheduled_for)} (${order.scheduled_for} s)` }) : null,
     el("dt", { text: "Ready" }), el("dd", { text: clock(order.ready_at) }),
     el("dt", { text: "Promised by" }), el("dd", { text: `${clock(order.promised_by)} (${order.promised_by} s)` }),
+    hasEta(order) ? el("dt", { text: "Estimated delivery" }) : null,
+    hasEta(order) ? el("dd", { text: `${clock(order.eta)} (${order.eta} s)` }) : null,
     el("dt", { text: "Price" }), el("dd", { text: shekels(order.price) }));
-  return el("li", { class: isLate ? "alert late" : "alert soon" },
+  return el("li", { class: `alert ${kind}` },
     el("details", {},
       el("summary", {},
-        el("span", { class: "badge", text: isLate ? "Late" : "Due soon" }),
+        el("span", { class: "badge", text: BADGES[kind] }),
         el("span", { class: "alert-id", text: order.order_id }),
         el("span", { class: "alert-when", text: when }),
         el("span", { class: "alert-what", text: `${ORDER_WORDS[order.status]} · ${who}` })),
@@ -351,6 +391,22 @@ function statusCell(raw, words, testid, kind) {
   return el("td", { class: "status" },
     el("span", { class: `pill ${kind}-${raw}`, text: words[raw] || raw }),
     el("span", { class: "raw", "data-testid": testid, text: raw }));
+}
+
+function isScheduled(order) {
+  return order.scheduled_for !== null && order.scheduled_for !== undefined;
+}
+
+function hasEta(order) {
+  return order.eta !== null && order.eta !== undefined;
+}
+
+// The estimate line under an order's promise: when it should arrive, and whether that is late.
+function etaLine(order) {
+  if (!hasEta(order)) return null;
+  const late = predictedLate(order);
+  return el("span", { class: late > 0 ? "eta behind" : "eta" },
+    `Estimated ${clock(order.eta)}`, late > 0 ? ` · ${duration(late)} late` : " · on time");
 }
 
 function renderOrders(day) {
@@ -365,15 +421,17 @@ function renderOrders(day) {
     } else {
       note = left < 0 ? `late by ${duration(left)}` : `in ${duration(left)}`;
     }
-    const urgent = o.status !== "delivered" && left <= SOON;
-    return el("tr", { "data-testid": `order-${o.order_id}`, class: urgent ? (left < 0 ? "late" : "soon") : null },
-      el("th", { scope: "row", class: "id", text: o.order_id }),
+    const kind = o.status === "delivered" ? null : attentionKind(o, at);
+    return el("tr", { "data-testid": `order-${o.order_id}`, class: kind },
+      el("th", { scope: "row", class: "id" }, o.order_id,
+        isScheduled(o) ? el("span", { class: "booked", text: `Booked for ${hm(o.scheduled_for)}` }) : null),
       statusCell(o.status, ORDER_WORDS, `order-${o.order_id}-status`, "order"),
       el("td", { class: "who" },
         el("span", { class: "label", text: "Courier " }),
         el("span", { "data-testid": `order-${o.order_id}-courier`, text: o.courier_id || "" }),
         o.courier_id ? null : el("span", { class: "none", text: "none yet" })),
-      el("td", { class: "when" }, el("span", { text: promise }), el("small", { text: ` ${note}` })),
+      el("td", { class: "when" }, el("span", { text: promise }), el("small", { text: ` ${note}` }),
+        etaLine(o)),
       el("td", { class: "money", text: shekels(o.price) }));
   });
   $("orders").replaceChildren(...rows);
@@ -392,13 +450,46 @@ function routeText(route) {
   return route.map((stop) => `${stop.action} ${stop.order_id}`).join(" > ");
 }
 
+// A courier's shift as a person reads it at the day clock `at`: the hours, and a word for
+// where the courier is in its shift. A courier without a shift works all day.
+function shiftWords(shift, held, at) {
+  if (!shift) return { hours: "All day", word: "On shift", kind: "on", on: true };
+  const hours = `${hm(shift.start)}–${hm(shift.end)}`;
+  if (at < shift.start) {
+    const wait = shift.start - at;
+    return { hours, kind: "later", on: false,
+      word: wait <= SHIFT_STARTING ? `Starts in ${duration(wait)}` : `Starts at ${hm(shift.start)}` };
+  }
+  if (at < shift.end) {
+    const left = shift.end - at;
+    return left <= SHIFT_ENDING
+      ? { hours, word: `Ends in ${duration(left)}`, kind: "ending", on: true }
+      : { hours, word: "On shift", kind: "on", on: true };
+  }
+  const word = held ? `Off shift · finishing ${held} ${held === 1 ? "order" : "orders"}` : "Off shift";
+  return { hours, word, kind: held ? "finishing" : "off", on: false };
+}
+
+function shiftCell(c, at) {
+  const held = c.order_ids.length;
+  const s = shiftWords(c.shift, held, at);
+  return el("td", { class: "shift" },
+    el("span", { class: `pill shift-${s.kind}`, text: s.word }),
+    el("span", { class: "hours", text: s.hours }),
+    el("span", { class: "raw", "data-testid": `courier-${c.courier_id}-shift`,
+      text: c.shift ? `${c.shift.start}-${c.shift.end}` : "" }));
+}
+
 function renderCouriers(day) {
-  let idle = 0, busy = 0, full = 0;
+  const at = day.summary.at;
+  let idle = 0, busy = 0, full = 0, off = 0;
   const rows = day.couriers.map((c) => {
     const held = c.order_ids.length;
     const isFull = held >= c.capacity;
+    const onShift = shiftWords(c.shift, held, at).on;
     if (held === 0) idle += 1; else busy += 1;
     if (isFull) full += 1;
+    if (!onShift) off += 1;
     const meter = el("span", { class: "meter", "aria-hidden": "true" });
     for (let i = 0; i < c.capacity; i += 1) meter.append(el("i", { class: i < held ? "on" : null }));
     const next = c.route.length
@@ -406,10 +497,12 @@ function renderCouriers(day) {
       : "No stops";
     return el("tr", {
       "data-testid": `courier-${c.courier_id}`,
-      "data-idle": String(held === 0), "data-full": String(isFull),
+      "data-idle": String(held === 0), "data-full": String(isFull), "data-off": String(!onShift),
+      class: onShift ? null : "off",
     },
       el("th", { scope: "row", class: "id", text: c.courier_id }),
       statusCell(c.status, COURIER_WORDS, `courier-${c.courier_id}-status`, "courier"),
+      shiftCell(c, at),
       el("td", { class: "load" }, meter,
         el("span", { "data-testid": `courier-${c.courier_id}-load`, text: `${held}/${c.capacity}` })),
       el("td", { class: "route" },
@@ -421,6 +514,7 @@ function renderCouriers(day) {
   $("c-idle").textContent = String(idle);
   $("c-busy").textContent = String(busy);
   $("c-full").textContent = String(full);
+  $("c-off").textContent = String(off);
   $("couriers-empty").hidden = rows.length > 0;
   applyCourierShow();
 }
@@ -431,8 +525,9 @@ function applyCourierShow() {
   }
   for (const row of $("couriers").children) {
     const idle = row.dataset.idle === "true", full = row.dataset.full === "true";
+    const off = row.dataset.off === "true";
     row.hidden = (view.courierShow === "idle" && !idle) || (view.courierShow === "busy" && idle)
-      || (view.courierShow === "full" && !full);
+      || (view.courierShow === "full" && !full) || (view.courierShow === "off" && !off);
   }
 }
 

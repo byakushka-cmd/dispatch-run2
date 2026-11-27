@@ -12,6 +12,8 @@
   --late-bg: #fdecea;
   --soon: #8a5a00;
   --soon-bg: #fff4d6;
+  --risk: #b54708;
+  --risk-bg: #fff0e1;
   --ok: #1d6b3a;
   --ok-bg: #e5f4ea;
   --info-bg: #e8effc;
@@ -111,6 +113,7 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 /* ---------- attention ---------- */
 .attention { border-left: 4px solid var(--line); }
 .attention.late { border-left-color: var(--late); }
+.attention.risk { border-left-color: var(--risk); }
 .attention.soon { border-left-color: var(--soon); }
 .alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .alert details { border: 1px solid var(--line); border-radius: 8px; }
@@ -121,13 +124,16 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 .alert summary::-webkit-details-marker { display: none; }
 .alert-what { grid-column: 1 / -1; color: var(--muted); font-size: 0.85rem; }
 .alert.late summary { background: var(--late-bg); }
+.alert.risk summary { background: var(--risk-bg); }
 .alert.soon summary { background: var(--soon-bg); }
 .badge { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: #fff; }
 .alert.late .badge { background: var(--late); }
+.alert.risk .badge { background: var(--risk); }
 .alert.soon .badge { background: var(--soon); }
 .alert-id { font-weight: 700; }
 .alert-when { font-weight: 600; }
 .alert.late .alert-when { color: var(--late); }
+.alert.risk .alert-when { color: var(--risk); }
 .alert.soon .alert-when { color: var(--soon); }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; padding: 10px 14px; font-size: 0.9rem; }
 .facts dt { color: var(--muted); }
@@ -147,6 +153,7 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 .grid tbody tr:last-child > * { border-bottom: 0; }
 .grid tbody th.id { font-weight: 700; white-space: nowrap; }
 .grid tr.late { background: #fff7f6; }
+.grid tr.risk { background: #fff8f1; }
 .grid tr.soon { background: #fffbef; }
 .status { white-space: nowrap; }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; background: var(--canvas); }
@@ -156,11 +163,22 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 .order-picked_up, .courier-to_dropoff { background: #ece6fb; color: #4b2a9a; }
 .order-delivered { background: var(--ok-bg); color: var(--ok); }
 .courier-idle { background: var(--canvas); color: var(--muted); }
+.shift { white-space: nowrap; }
+.shift .hours { display: block; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.shift-on { background: var(--ok-bg); color: var(--ok); }
+.shift-ending { background: var(--soon-bg); color: var(--soon); }
+.shift-later, .shift-off { background: var(--canvas); color: var(--muted); }
+.shift-finishing { background: var(--risk-bg); color: var(--risk); }
+.grid tr.off > th.id { color: var(--muted); }
 .who .label { display: none; }
 .who .none { color: var(--muted); font-style: italic; }
 .when small { color: var(--muted); }
 tr.late .when small { color: var(--late); font-weight: 600; }
+tr.risk .when small { color: var(--risk); font-weight: 600; }
 tr.soon .when small { color: var(--soon); font-weight: 600; }
+.eta { display: block; font-size: 0.82rem; color: var(--muted); }
+.eta.behind { color: var(--risk); font-weight: 600; }
+.booked { display: block; font-weight: 500; font-size: 0.78rem; color: #1c3f86; }
 .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .load { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .meter { display: inline-flex; gap: 3px; margin-right: 8px; vertical-align: middle; }
@@ -194,8 +212,11 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
   .couriers .id { grid-column: 1; grid-row: 1; }
   .couriers .load { grid-column: 2; grid-row: 1; text-align: right; }
   .couriers .status { grid-column: 1 / -1; grid-row: 2; }
-  .couriers .route { grid-column: 1 / -1; grid-row: 3; }
-  .grid .status { min-width: 0; overflow-wrap: anywhere; }
+  .couriers .shift { grid-column: 1 / -1; grid-row: 3; white-space: normal; }
+  .couriers .shift .hours { display: inline; margin-left: 6px; }
+  .couriers .shift .raw { display: inline-block; white-space: nowrap; }
+  .couriers .route { grid-column: 1 / -1; grid-row: 4; }
+  .grid .status, .grid .shift { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
   .table-wrap, .table-wrap.tall { max-height: 65vh; }
   .filter { flex: 1 1 100%; }
   .filter { min-width: 0; }
