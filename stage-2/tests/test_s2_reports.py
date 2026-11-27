@@ -24,17 +24,22 @@ def state(svc, *order_ids):
 
 
 def held_by_c1(svc, n, at=100):
-    """Place orders at r1 until c1 holds n of them (skips when the policy will not)."""
+    """Place orders at r1 (ready 600 s later), ticking each minute, until c1 holds n of
+    them while none is ready yet; skips when the policy will not."""
     orders = []
     for i in range(12):
-        resp = svc.place(at + i, dropoff={"x": 100 + 4 * i, "y": 130})
+        resp = svc.place(at, dropoff={"x": 100 + 4 * i, "y": 130})
         if resp.status_code == 201:
             orders.append(resp.json()["order"])
-        rec = expect(svc.courier("c1"), 200).json()
-        if len(rec["order_ids"]) >= n:
-            return rec, orders, at + i
-    pytest.skip(f"the policy never gave c1 {n} orders at once")
-    return None
+        if len(expect(svc.courier("c1"), 200).json()["order_ids"]) >= n:
+            break
+        at += 10
+    while len(expect(svc.courier("c1"), 200).json()["order_ids"]) < n:
+        if not orders or at + 60 >= min(o["ready_at"] for o in orders):
+            pytest.skip(f"the policy never gave c1 {n} orders before one was ready")
+        at += 60
+        expect(svc.tick(at), 200)
+    return expect(svc.courier("c1"), 200).json(), orders, at
 
 
 def test_unknown_or_unheld_order_is_wrong_order_before_anything_else(svc):
@@ -75,7 +80,7 @@ def test_wrong_state_comes_before_not_ready(svc):
     first = route[0]
     later = [s for s in route[1:] if s["action"] == "pickup"]
     assert first["action"] == "pickup" and later, route
-    early = at        # every order here is placed at most 12 s before and readies 600 s after
+    early = at        # before any of them is ready
     assert early < min(ready.values())
     before = state(svc, *rec["order_ids"])
     expect(svc.report("c1", "picked_up", later[0]["order_id"], early), 409, "wrong_state")

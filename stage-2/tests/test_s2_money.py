@@ -37,8 +37,8 @@ def test_capacity_one_pays_exactly_the_stage_1_split(svc):
 
 
 def test_the_trip_to_the_restaurant_pays_nothing(svc):
-    """The courier starts far from r1: nothing is on board on its way there."""
-    far = {"courier_id": "c1", "capacity": 3, "location": {"x": 390, "y": 0},
+    """The courier starts 40 blocks from r1: nothing is on board on its way there."""
+    far = {"courier_id": "c1", "capacity": 3, "location": {"x": 100, "y": 140},
            "token": "tok-c1"}
     body = town_body(couriers=[far])
     expect(svc.reset(body), 204)
