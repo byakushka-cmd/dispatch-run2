@@ -108,3 +108,33 @@ def test_a_stage_2_plan_state_carries_over():
     dispatches, _ = Policy().decide(state)
     assert dispatches == [("c2", "o1")]
     assert state.plan["plans"]["c2"] == [["o1", P], ["o1", D]]
+
+
+def test_how_booked_the_fleet_is_counts_only_couriers_who_work_soon():
+    """At 1000, c1's shift is over and c3's starts in 3 hours; neither is anyone's capacity
+    in the next 1800 s. c2, the only courier working, has 2000 s of trips planned: the
+    fleet is wholly booked (1.0), not one third booked."""
+    state = town(Courier("c1", "t", 100, 100, shift={"start": 0, "end": 500}),
+                 Courier("c2", "t", 100, 100),
+                 Courier("c3", "t", 100, 100, shift={"start": 11800, "end": 20000}), at=1000)
+    policy = Policy()
+    assert place(policy, state, order("o1", dx=100, dy=200, ready_at=1000, promised_by=9000))
+    plans = policy._plans(state)
+    assert plans["c2"] and not plans["c1"] and not plans["c3"]
+    assert policy._booked(state, policy._now(state, plans)) == 1.0
+
+
+def test_waiting_for_a_scheduled_order_is_not_priced_as_work():
+    """c1 is booked: its plan for o1 is 2000 s of trips. o2, scheduled at r2 (where o1 is
+    delivered) for 20000, adds only the 200 s trip to its customer; the 17400 s c1 would
+    wait for the food is no work. planner3 prices 200 s (1600 < 8000) and accepts it;
+    planner2 prices the plan's end moving by 17600 s and refuses it."""
+    answers = {}
+    for policy in (planner2.Policy(), Policy()):
+        state = town(Courier("c1", "t", 100, 100, capacity=2))
+        state.restaurants["r2"] = Restaurant("r2", 100, 200, 600)
+        assert place(policy, state, order("o1", dx=100, dy=200, promised_by=5000))
+        later = Order(order_id="o2", customer_id="u1", restaurant_id="r2", dx=100, dy=210,
+                      price=8000, placed_at=0, ready_at=20000, promised_by=21100)
+        answers[policy.name] = place(policy, state, later)
+    assert answers == {"planner2": False, "planner3": True}

@@ -1,10 +1,31 @@
 """The default dispatch policy of stage 3: planner2's plans over the stage-3 timeline.
 
-This is `planner2.py` (the stage-2 default) planned with the stage-3 starting policy's
-timeline (`baseline3.py`): each trip takes the rate in force when it starts, a courier's
-plan starts no earlier than its shift does, and a courier does not leave for a pickup at or
-after its shift ends. Like planner2 it binds late, re-plans plans that deliver late, prices
-admission by how booked the fleet is, re-places orphans and lets unused couriers pull.
+This is `planner2.py`, the stage-2 default, planned with the timeline of the stage-3
+starting policy (`baseline3.py`):
+- each trip takes the rate in force when it starts;
+- a courier's plan starts no earlier than its shift does;
+- a courier does not leave for a pickup at or after its shift ends;
+- the insertion search is exact when, with traffic, leaving later can arrive earlier.
+
+As in planner2, it binds late, re-plans plans that deliver late, prices admission by how
+booked the fleet is, re-places orphans and lets unused couriers pull. Stage 3 changes
+four of these:
+
+1. Binding late. A pickup is dispatched when an idle courier leaving at the next tick, at
+   the rate then, would reach the restaurant after `ready_at`, or when the next tick is at
+   or after the end of the courier's shift (after it the courier could not leave for
+   it). Nothing is dispatched to a courier off shift.
+2. How booked the fleet is counts only couriers who work in the next `HORIZON` seconds. A
+   courier whose shift is over, or starts later, is no one's capacity now.
+3. A plan's end, for admission's price, for how booked a courier is and for what pulling
+   saves, is its start plus its trips: when the courier would be done if it never waited
+   for food. Waiting hours for a scheduled order's food is not work, and pricing it as
+   work refused most scheduled orders.
+4. `PRICE` is 8 (planner2: 12). Courier time is now measured in trips, without the waits.
+
+Everything the policy keeps is in `state.plan` (`plans` and `replanned_at`, as in
+planner2), so a stage-2 export's plan state is planner3's own. It is journaled, restored
+after a restart and exported. Measurements are in RUN.md ("The stage-3 default policy").
 """
 from __future__ import annotations
 
@@ -15,15 +36,12 @@ from .baseline3 import Timeline
 from .baseline3 import start as starting
 
 SHARE = 0.25           # least value rise, as a share of price, to accept an order
-PRICE = 8.0            # value of a second of courier time when every courier is booked
+PRICE = 8.0            # value of a second of courier trips when every courier is booked
 HORIZON = 1800         # a courier is booked if its plan ends later than this from now
 TICK = 60              # §8: ticks arrive every 60 seconds
 EVERY = 60             # re-plan at most once per this many seconds of the day
 BUDGET = 50            # orders tried per re-plan
 GAIN = 100             # least gain in planned value (agorot) to move an order
-ONSHIFT = True         # dev switch
-BUSY = True            # dev switch
-SELF = True            # dev switch
 PULL = 1.0             # value of a second saved on a booked plan, when an unused courier pulls
 
 
@@ -60,19 +78,16 @@ def start(state, courier, strict: bool) -> Line:
     return other
 
 
-def finish(line) -> int:
-    return line.busy if BUSY else line.at
-
-
 def run(line: Timeline, stops):
-    """`(value, end)` of making `stops` in turn from `line`, None if impossible."""
+    """`(value, end)` of making `stops` in turn from `line`, None if impossible; `end` is
+    the plan's `busy` (its start plus its trips, see `Line`)."""
     line = line.copy()
     try:
         for item in stops:
             line.make(item)
     except Impossible:
         return None
-    return line.value, finish(line)
+    return line.value, line.busy
 
 
 def best_place(line: Timeline, stops, pickup: Stop, dropoff: Stop, first: int):
@@ -107,7 +122,7 @@ def best_place(line: Timeline, stops, pickup: Stop, dropoff: Stop, first: int):
                 for item in stops[k:]:
                     trial.make(item)
                 if best is None or trial.value > best[0]:
-                    best = (trial.value, finish(trial), i, k + 1)
+                    best = (trial.value, trial.busy, i, k + 1)
             except Impossible:
                 pass
             if k == len(stops):
@@ -194,8 +209,6 @@ class Policy(Starting):
     def _booked(state, now) -> float:
         """The share of couriers working in the next HORIZON seconds whose plans run past
         them. A courier off shift for all of that time is no one's capacity."""
-        if not ONSHIFT:
-            return sum(end > state.at + HORIZON for _, _, end in now.values()) / len(now)
         working = [end for courier_id, (_, _, end) in now.items()
                    if (shift := state.couriers[courier_id].shift) is None
                    or (shift["start"] < state.at + HORIZON and shift["end"] > state.at)]
@@ -246,13 +259,9 @@ class Policy(Starting):
         now = self._now(state, plans)
         for order_id, donor in self._late(state, plans):
             kept = [s for s in plans[donor] if s[0] != order_id]
-            kept_stops = self._stops(state, kept)
-            rest, rest_end = run(start(state, state.couriers[donor], strict=False), kept_stops)
-            if SELF:
-                best = self._search(state, {**now, donor: (kept_stops, rest, rest_end)},
-                                    state.orders[order_id])
-            else:
-                best = self._search(state, now, state.orders[order_id], skip=donor)
+            rest = run(start(state, state.couriers[donor], strict=False),
+                       self._stops(state, kept))[0]
+            best = self._search(state, now, state.orders[order_id], skip=donor)
             if best is None or rest - now[donor][1] + best[0] < GAIN:
                 continue
             plans[donor] = kept
