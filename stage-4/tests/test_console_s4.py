@@ -40,8 +40,21 @@ def shot(pg, name):
 
 
 def lines(locator) -> int:
-    """How many lines the element's text takes (one client rect per line)."""
-    return locator.evaluate("e => e.getClientRects().length")
+    """How many lines the element's text takes: its text's rects, grouped by line. (The
+    element's own rects would say 1 for any block or inline-block box, however its text wraps.)"""
+    return locator.evaluate("""e => {
+      const tops = [];
+      const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        for (const r of range.getClientRects()) if (r.width > 0) tops.push([r.top, r.height]);
+      }
+      tops.sort((a, b) => a[0] - b[0]);
+      let n = 0, last = -Infinity;
+      for (const [top, height] of tops) if (top >= last + height / 2) { n += 1; last = top; }
+      return n;
+    }""")
 
 
 # ---------- against the service ----------
@@ -62,7 +75,8 @@ def test_a_cancelled_order_is_counted_and_listed_as_the_api_says(svc, page):
     select = tid(page, "orders-status")
     assert select.evaluate("e => [...e.options].map(o => o.value)") == STATUSES
     select.select_option("cancelled")
-    page.wait_for_load_state("networkidle")
+    # the note names the filter once the filtered read is drawn (networkidle can come first)
+    page.wait_for_function("() => document.getElementById('orders-note').textContent.includes('Cancelled')")
     rows = page.locator('[data-testid="orders"] > tr')
     assert rows.count() == 1
     assert text(page, f"order-{oid}-status") == "cancelled"
@@ -97,8 +111,8 @@ def test_an_offline_courier_and_a_second_pickup_match_the_api(svc, page):
 # ---------- against a fixed day ----------
 
 def two(oid, status, promised_by, **fields):
-    return order(oid, status, promised_by, second_restaurant_id="r2", ready_at=26400,
-                 second_ready_at=26700, second_picked_up_at=None, **fields)
+    return order(oid, status, promised_by, **{"second_restaurant_id": "r2", "ready_at": 26400,
+                 "second_ready_at": 26700, "second_picked_up_at": None, **fields})
 
 
 def online(cid, held=(), status="idle", route=None, offline=False):
@@ -120,7 +134,9 @@ ORDERS = [
     two("o4", "dispatched", AT + 600, courier_id="k-two", dispatched_at=26000,
         picked_up_at=26500, eta=AT + 900),
     # neither pickup made yet
-    two("o5", "dispatched", AT + 3000, courier_id="k-three", dispatched_at=26900, eta=AT + 2400),
+    # (ids as long as a real day's: the narrow-screen checks need them)
+    two("o000105", "dispatched", AT + 3000, courier_id="c016", dispatched_at=26900, eta=AT + 2400,
+        restaurant_id="r030", second_restaurant_id="r006"),
     # back to `placed` when its courier went offline, due soon
     order("o-back", "placed", AT + 300),
     # kept by the courier who went offline: it had been picked up
@@ -138,8 +154,8 @@ COURIERS = [
     online("k-gone", held=["o-kept"], status="to_dropoff", offline=True),
     online("k-gone-idle", offline=True),
     online("k-idle"),
-    online("k-three", held=["o5"], status="to_pickup",
-           route=stops(("pickup", "o5"), ("second_pickup", "o5"), ("dropoff", "o5"))),
+    online("c016", held=["o000105"], status="to_pickup",
+           route=stops(("pickup", "o000105"), ("second_pickup", "o000105"), ("dropoff", "o000105"))),
     online("k-two", held=["o4"], status="to_pickup",
            route=stops(("second_pickup", "o4"), ("dropoff", "o4"))),
 ]
@@ -200,22 +216,22 @@ def test_a_second_pickup_appears_in_the_route_as_second_pickup_o4(svc, page):
     serve_fixed_day(page)
     open_console(page)
     assert text(page, "courier-k-two-route") == "second_pickup o4 > dropoff o4"
-    assert text(page, "courier-k-three-route") == "pickup o5 > second_pickup o5 > dropoff o5"
+    assert text(page, "courier-c016-route") == "pickup o000105 > second_pickup o000105 > dropoff o000105"
     nxt = page.locator('[data-testid="courier-k-two"] .next')
     assert nxt.inner_text() == "Next: second pickup o4 at r2"
-    assert page.locator('[data-testid="courier-k-three"] .next').inner_text() == "Next: pick up o5 at r1"
+    assert page.locator('[data-testid="courier-c016"] .next').inner_text() == "Next: pick up o000105 at r030"
     assert lines(nxt) == 1
-    # a narrow screen breaks a route between its stops, never inside one ("second_pickup o5")
-    stops = page.locator('[data-testid="courier-k-three-route"] .stop')
-    assert stops.all_inner_texts() == ["pickup o5", "second_pickup o5", "dropoff o5"]
+    # a narrow screen breaks a route between its stops, never inside one ("second_pickup o000105")
+    stops = page.locator('[data-testid="courier-c016-route"] .stop')
+    assert stops.all_inner_texts() == ["pickup o000105", "second_pickup o000105", "dropoff o000105"]
     for stop in stops.all():
         assert lines(stop) == 1
     # the order rows say where each two-restaurant order comes from and how far it is
     assert "From r1 and r2" in row_text(page, "order-o4")
     assert "1 of 2 pickups made" in row_text(page, "order-o4")
-    assert "Heading to 2 restaurants" in row_text(page, "order-o5")
+    assert "Heading to 2 restaurants" in row_text(page, "order-o000105")
     assert text(page, "order-o4-status") == "dispatched"
-    for oid in ("o4", "o5"):
+    for oid in ("o4", "o000105"):
         assert lines(page.locator(f'[data-testid="order-{oid}"] .two')) == 1
         assert lines(page.locator(f'[data-testid="order-{oid}"] .status .pill')) == 1
     for oid in ("o-cxl", "o-done"):     # "cancelled at …", "delivered on time": one phrase

@@ -220,6 +220,8 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
   .grid tbody tr > * { padding: 0; border: 0; }
   .grid .raw { display: inline; margin-left: 6px; }
   .orders .who .label { display: inline; color: var(--muted); }
+  /* the times' column never takes more than it needs from the order id's column */
+  .grid.orders tbody tr { grid-template-columns: 1fr minmax(min-content, 45%); }
   .orders .id { grid-column: 1; grid-row: 1; }
   /* the line under an order id may break between words, so the row never runs past its edge */
   .orders .id .booked, .orders .id .two { white-space: normal; }
