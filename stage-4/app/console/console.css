@@ -81,8 +81,13 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 
 /* ---------- summary ---------- */
 .summary {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
   margin-bottom: 16px;
+}
+@media (max-width: 1000px) {
+  /* five figures in rows of three, then two: the day value takes the width of two */
+  .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi.value { grid-column: span 2; }
 }
 .kpi {
   display: flex; flex-direction: column; gap: 2px; padding: 14px 16px;
@@ -163,6 +168,8 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 .order-dispatched, .courier-to_pickup { background: var(--info-bg); color: #1c3f86; }
 .order-picked_up, .courier-to_dropoff { background: #ece6fb; color: #4b2a9a; }
 .order-delivered { background: var(--ok-bg); color: var(--ok); }
+.order-cancelled { background: var(--canvas); color: var(--muted); }
+.grid tr.cancelled > th.id, .grid tr.cancelled .money { color: var(--muted); }
 .courier-idle { background: var(--canvas); color: var(--muted); }
 .shift { white-space: nowrap; }
 .shift .hours { display: block; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
@@ -170,11 +177,12 @@ body[aria-busy="true"] #day { opacity: 0.6; transition: opacity 0.2s; }
 .shift-ending { background: var(--soon-bg); color: var(--soon); }
 .shift-later, .shift-off { background: var(--canvas); color: var(--muted); }
 .shift-finishing { background: var(--risk-bg); color: var(--risk); }
+.shift-offline { background: #e6e9ee; color: var(--ink); }
 .grid tr.off > th.id { color: var(--muted); }
 .who .label { display: none; }
 .who span { white-space: nowrap; }      /* a courier id never breaks at its hyphen */
 .who .none { color: var(--muted); font-style: italic; }
-.when small { color: var(--muted); }
+.when small { color: var(--muted); white-space: nowrap; }   /* "delivered on time" stays one phrase */
 tr.late .when small { color: var(--late); font-weight: 600; }
 tr.risk .when small { color: var(--risk); font-weight: 600; }
 tr.soon .when small { color: var(--soon); font-weight: 600; }
@@ -182,6 +190,7 @@ tr.soon .when small { color: var(--soon); font-weight: 600; }
 .eta.behind { color: var(--risk); font-weight: 600; }
 .eta-verdict { white-space: nowrap; }   /* "15 min late" stays one phrase */
 .booked { display: block; font-weight: 500; font-size: 0.78rem; color: #1c3f86; }
+.two { display: block; font-weight: 500; font-size: 0.78rem; color: #4b2a9a; white-space: nowrap; }
 .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .load { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .meter { display: inline-flex; gap: 3px; margin-right: 8px; vertical-align: middle; }

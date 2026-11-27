@@ -19,7 +19,10 @@ const ORDER_WORDS = {
   dispatched: "Courier heading to the restaurant",
   picked_up: "On the way to the customer",
   delivered: "Delivered",
+  cancelled: "Cancelled by the customer",
 };
+// A step of a courier's route, in words (stage 4 adds a second restaurant's pickup).
+const STOP_WORDS = { pickup: "pick up", second_pickup: "second pickup", dropoff: "drop off" };
 const COURIER_WORDS = {
   idle: "Idle",
   to_pickup: "Heading to a pickup",
@@ -289,6 +292,11 @@ function render(day, withOrders = true) {
   $("accepted-noun").textContent = s.accepted === 1 ? "order" : "orders";
   $("delivered-noun").textContent = s.delivered === 1 ? "order" : "orders";
   $("delivered-share").textContent = s.accepted ? ` · ${share}% of accepted` : "";
+  $("summary-cancelled").textContent = String(s.cancelled);
+  $("cancelled-main").textContent = countFormat.format(s.cancelled);
+  $("cancelled-noun").textContent = s.cancelled === 1 ? "order" : "orders";
+  $("cancelled-share").textContent = s.accepted && s.cancelled
+    ? ` · ${Math.round((100 * s.cancelled) / s.accepted)}% of accepted` : "";
   $("value-main").textContent = shekels(s.value);
   $("value-main").classList.toggle("negative", s.value < 0);
   $("split").textContent = `Money from delivered orders: restaurants ${shekels(s.restaurant_total)}, `
@@ -371,13 +379,16 @@ function alertItem(order, at) {
     : "no courier yet";
   const arrives = hasEta(order) ? ` · estimated delivery ${clock(order.eta)}` : "";
   const facts = el("dl", { class: "facts" },
-    el("dt", { text: "Status" }), el("dd", { text: `${ORDER_WORDS[order.status]} (${order.status})` }),
+    el("dt", { text: "Status" }), el("dd", { text: `${orderWords(order)} (${order.status})` }),
     el("dt", { text: "Courier" }), el("dd", { text: order.courier_id || "none yet" }),
-    el("dt", { text: "Restaurant" }), el("dd", { text: order.restaurant_id }),
+    el("dt", { text: hasSecond(order) ? "Restaurants" : "Restaurant" }),
+    el("dd", { text: hasSecond(order) ? `${order.restaurant_id} and ${order.second_restaurant_id}` : order.restaurant_id }),
     el("dt", { text: "Placed" }), el("dd", { text: clock(order.placed_at) }),
     isScheduled(order) ? el("dt", { text: "Booked for" }) : null,
     isScheduled(order) ? el("dd", { text: `${clock(order.scheduled_for)} (${order.scheduled_for} s)` }) : null,
-    el("dt", { text: "Ready" }), el("dd", { text: clock(order.ready_at) }),
+    el("dt", { text: "Ready" }),
+    el("dd", { text: hasSecond(order) ? `${clock(order.ready_at)} at ${order.restaurant_id}, `
+      + `${clock(order.second_ready_at)} at ${order.second_restaurant_id}` : clock(order.ready_at) }),
     el("dt", { text: "Promised by" }), el("dd", { text: `${clock(order.promised_by)} (${order.promised_by} s)` }),
     hasEta(order) ? el("dt", { text: "Estimated delivery" }) : null,
     hasEta(order) ? el("dd", { text: `${clock(order.eta)} (${order.eta} s)` }) : null,
@@ -388,18 +399,37 @@ function alertItem(order, at) {
         el("span", { class: "badge", text: BADGES[kind] }),
         el("span", { class: "alert-id", text: order.order_id }),
         el("span", { class: "alert-when", text: when }),
-        el("span", { class: "alert-what" }, `${ORDER_WORDS[order.status]} · `, who, arrives)),
+        el("span", { class: "alert-what" }, `${orderWords(order)} · `, who, arrives)),
       facts));
 }
 
-function statusCell(raw, words, testid, kind) {
+function statusCell(raw, word, testid, kind) {
   return el("td", { class: "status" },
-    el("span", { class: `pill ${kind}-${raw}`, text: words[raw] || raw }),
+    el("span", { class: `pill ${kind}-${raw}`, text: word || raw }),
     el("span", { class: "raw", "data-testid": testid, text: raw }));
 }
 
 function isScheduled(order) {
   return order.scheduled_for !== null && order.scheduled_for !== undefined;
+}
+
+function isSet(value) {
+  return value !== null && value !== undefined;
+}
+
+// Stage 4: an order from two restaurants needs a pickup at each before its drop-off.
+function hasSecond(order) {
+  return isSet(order.second_restaurant_id);
+}
+
+// An order's status in words. A two-restaurant order stays `dispatched` until both pickups
+// are made, so its words say how many are.
+function orderWords(order) {
+  if (order.status === "dispatched" && hasSecond(order)) {
+    const made = [order.picked_up_at, order.second_picked_up_at].filter(isSet).length;
+    return made ? "1 of 2 pickups made" : "Heading to 2 restaurants";
+  }
+  return ORDER_WORDS[order.status] || order.status;
 }
 
 function hasEta(order) {
@@ -424,27 +454,33 @@ function renderOrders(day) {
     if (o.status === "delivered") {
       const lateBy = o.delivered_at - o.promised_by;
       note = lateBy > 0 ? `delivered ${duration(lateBy)} late` : "delivered on time";
+    } else if (o.status === "cancelled") {
+      note = `cancelled at ${clock(o.cancelled_at)}`;
     } else {
       note = left < 0 ? `late by ${duration(left)}` : `in ${duration(left)}`;
     }
-    const kind = o.status === "delivered" ? null : attentionKind(o, at);
+    const done = o.status === "delivered" || o.status === "cancelled";
+    const kind = done ? (o.status === "cancelled" ? "cancelled" : null) : attentionKind(o, at);
     return el("tr", { "data-testid": `order-${o.order_id}`, class: kind },
       el("th", { scope: "row", class: "id" }, o.order_id,
-        isScheduled(o) ? el("span", { class: "booked", text: `Booked for ${hm(o.scheduled_for)}` }) : null),
-      statusCell(o.status, ORDER_WORDS, `order-${o.order_id}-status`, "order"),
+        isScheduled(o) ? el("span", { class: "booked", text: `Booked for ${hm(o.scheduled_for)}` }) : null,
+        hasSecond(o) ? el("span", { class: "two",
+          text: `From ${o.restaurant_id} and ${o.second_restaurant_id}` }) : null),
+      statusCell(o.status, orderWords(o), `order-${o.order_id}-status`, "order"),
       el("td", { class: "who" },
         el("span", { class: "label", text: "Courier " }),
         el("span", { "data-testid": `order-${o.order_id}-courier`, text: o.courier_id || "" }),
-        o.courier_id ? null : el("span", { class: "none", text: "none yet" })),
-      el("td", { class: "when" }, el("span", { text: promise }), el("small", { text: ` ${note}` }),
-        etaLine(o)),
+        o.courier_id ? null : el("span", { class: "none", text: o.status === "cancelled" ? "none" : "none yet" })),
+      el("td", { class: "when" }, el("span", { text: promise }), " ", el("small", { text: note }),
+        o.status === "cancelled" ? null : etaLine(o)),
       el("td", { class: "money", text: shekels(o.price) }));
   });
   $("orders").replaceChildren(...rows);
   const status = day.status;
   const label = status ? `“${ORDER_WORDS[status]}”` : "any status";
   $("orders-note").textContent = rows.length === 0 ? ""
-    : `${day.orders.has_more ? "The first 50" : `All ${rows.length}`} orders with ${label}, in order of placing.`;
+    : `${day.orders.has_more ? "The first 50 orders" : rows.length === 1 ? "The only order"
+      : `All ${rows.length} orders`} with ${label}, in order of placing.`;
   const empty = $("orders-empty");
   empty.hidden = rows.length > 0;
   empty.textContent = status ? `No order has the status ${label} right now.`
@@ -476,9 +512,16 @@ function shiftWords(shift, held, at) {
   return { hours, word, kind: held ? "finishing" : "off", on: false };
 }
 
+// Stage 4: a courier who went offline takes no new order for the rest of the day, but
+// finishes the orders it still holds.
+function offlineWords(held) {
+  return held ? { word: `Offline · finishing ${held} ${held === 1 ? "order" : "orders"}`, kind: "finishing" }
+    : { word: "Offline", kind: "offline" };
+}
+
 function shiftCell(c, at) {
   const held = c.order_ids.length;
-  const s = shiftWords(c.shift, held, at);
+  const s = { ...shiftWords(c.shift, held, at), ...(c.offline ? offlineWords(held) : {}) };
   return el("td", { class: "shift" },
     el("span", { class: `pill shift-${s.kind}`, text: s.word }),
     el("span", { class: "hours", text: s.hours }),
@@ -486,28 +529,41 @@ function shiftCell(c, at) {
       text: c.shift ? `${c.shift.start}-${c.shift.end}` : "" }));
 }
 
+// A courier's next stop in words, with the restaurant of a pickup when the order is known.
+function nextStop(stop, known) {
+  const order = known.get(stop.order_id);
+  let where = "";
+  if (order && stop.action === "pickup") where = ` at ${order.restaurant_id}`;
+  if (order && stop.action === "second_pickup") where = ` at ${order.second_restaurant_id}`;
+  return `Next: ${STOP_WORDS[stop.action] || stop.action} ${stop.order_id}${where}`;
+}
+
 function renderCouriers(day) {
   const at = day.summary.at;
-  let idle = 0, busy = 0, full = 0, off = 0;
+  const known = new Map([...day.orders.orders, ...day.open].map((o) => [o.order_id, o]));
+  let idle = 0, busy = 0, full = 0, off = 0, offline = 0;
   const rows = day.couriers.map((c) => {
     const held = c.order_ids.length;
     const isFull = held >= c.capacity;
     const onShift = shiftWords(c.shift, held, at).on;
-    if (held === 0) idle += 1; else busy += 1;
+    const gone = c.offline === true;
+    const isIdle = held === 0 && !gone;    // "Idle" is a courier who could take an order
+    if (isIdle) idle += 1;
+    if (held > 0) busy += 1;
     if (isFull) full += 1;
     if (!onShift) off += 1;
+    if (gone) offline += 1;
     const meter = el("span", { class: "meter", "aria-hidden": "true" });
     for (let i = 0; i < c.capacity; i += 1) meter.append(el("i", { class: i < held ? "on" : null }));
-    const next = c.route.length
-      ? `Next: ${c.route[0].action === "pickup" ? "pick up" : "drop off"} ${c.route[0].order_id}`
-      : "No stops";
+    const next = c.route.length ? nextStop(c.route[0], known) : "No stops";
     return el("tr", {
       "data-testid": `courier-${c.courier_id}`,
-      "data-idle": String(held === 0), "data-full": String(isFull), "data-off": String(!onShift),
-      class: onShift ? null : "off",
+      "data-idle": String(isIdle), "data-busy": String(held > 0), "data-full": String(isFull),
+      "data-off": String(!onShift), "data-offline": String(gone),
+      class: onShift && !gone ? null : "off",
     },
       el("th", { scope: "row", class: "id", text: c.courier_id }),
-      statusCell(c.status, COURIER_WORDS, `courier-${c.courier_id}-status`, "courier"),
+      statusCell(c.status, COURIER_WORDS[c.status], `courier-${c.courier_id}-status`, "courier"),
       shiftCell(c, at),
       el("td", { class: "load" }, meter,
         el("span", { "data-testid": `courier-${c.courier_id}-load`, text: `${held}/${c.capacity}` })),
@@ -521,6 +577,7 @@ function renderCouriers(day) {
   $("c-busy").textContent = String(busy);
   $("c-full").textContent = String(full);
   $("c-off").textContent = String(off);
+  $("c-offline").textContent = String(offline);
   $("couriers-empty").hidden = rows.length > 0;
   applyCourierShow();
 }
@@ -530,10 +587,9 @@ function applyCourierShow() {
     chip.setAttribute("aria-pressed", String(chip.dataset.show === view.courierShow));
   }
   for (const row of $("couriers").children) {
-    const idle = row.dataset.idle === "true", full = row.dataset.full === "true";
-    const off = row.dataset.off === "true";
-    row.hidden = (view.courierShow === "idle" && !idle) || (view.courierShow === "busy" && idle)
-      || (view.courierShow === "full" && !full) || (view.courierShow === "off" && !off);
+    const show = { all: "true", idle: row.dataset.idle, busy: row.dataset.busy,
+      full: row.dataset.full, off: row.dataset.off, offline: row.dataset.offline };
+    row.hidden = show[view.courierShow] !== "true";
   }
 }
 

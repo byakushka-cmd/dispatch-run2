@@ -58,6 +58,11 @@
         <span class="kpi-raw"><span data-testid="summary-delivered" id="summary-delivered"></span> <span id="delivered-noun">orders</span><span id="delivered-share"></span></span>
       </div>
       <div class="kpi">
+        <span class="kpi-label">Cancelled</span>
+        <span class="kpi-main" id="cancelled-main"></span>
+        <span class="kpi-raw"><span data-testid="summary-cancelled" id="summary-cancelled"></span> <span id="cancelled-noun">orders</span><span id="cancelled-share"></span></span>
+      </div>
+      <div class="kpi value">
         <span class="kpi-label">Day value</span>
         <span class="kpi-main" id="value-main"></span>
         <span class="kpi-raw"><span data-testid="summary-value" id="summary-value"></span> agorot</span>
@@ -75,7 +80,7 @@
           <button type="button" class="chip soon" data-kind="soon" aria-pressed="false">Due within 10 min <b id="n-soon">0</b></button>
         </div>
       </div>
-      <p class="hint">Undelivered orders that are late, that are estimated to arrive after their promised time, or that are due within 10 minutes, most urgent first. Orders booked for later appear when they are due. Select one for its details.</p>
+      <p class="hint">Orders still waiting or on their way that are late, that are estimated to arrive after their promised time, or that are due within 10 minutes, most urgent first. Orders booked for later appear when they are due. Select one for its details.</p>
       <ol class="alerts" id="alerts"></ol>
       <p class="empty" id="alerts-empty" hidden></p>
       <button type="button" class="more" id="alerts-more" hidden></button>
@@ -91,6 +96,7 @@
             <option value="dispatched">Dispatched, courier heading to the restaurant</option>
             <option value="picked_up">Picked up, on the way to the customer</option>
             <option value="delivered">Delivered</option>
+            <option value="cancelled">Cancelled by the customer</option>
           </select>
         </label>
       </div>
@@ -113,6 +119,7 @@
           <button type="button" class="chip" data-show="busy" aria-pressed="false">Working <b id="c-busy">0</b></button>
           <button type="button" class="chip" data-show="full" aria-pressed="false">Full <b id="c-full">0</b></button>
           <button type="button" class="chip" data-show="off" aria-pressed="false">Off shift <b id="c-off">0</b></button>
+          <button type="button" class="chip" data-show="offline" aria-pressed="false">Offline <b id="c-offline">0</b></button>
         </div>
       </div>
       <div class="table-wrap tall">

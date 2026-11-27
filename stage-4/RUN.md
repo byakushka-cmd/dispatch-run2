@@ -153,6 +153,26 @@ Where the spec leaves a case open, the service does this:
   and Due within 10 min. An order booked for later is not listed until one of these holds.
   An item whose order has an `eta` also says when it is estimated to arrive.
 
+### The operations console (stage 4)
+
+- `orders-status` has a sixth option, `cancelled` ("Cancelled by the customer"). A cancelled
+  order's row says when it was cancelled ("cancelled at HH:MM:SS"), shows no estimate and no
+  "none yet" courier, and is never in the attention list, which reads only orders that are
+  `placed`, `dispatched` or `picked_up`. An order sent back to `placed` because its courier
+  went offline is listed there by the same rules as any waiting order.
+- `summary-cancelled` holds the summary's `cancelled`, in its own "Cancelled" figure beside
+  Delivered, with the share of accepted orders.
+- `courier-{courier_id}-route` lists every stop as `action order_id` joined by ` > `, so a
+  second pickup reads `second_pickup o4`. The line above it names the next stop in words,
+  with the restaurant of a pickup ("Next: second pickup o4 at r2").
+- A two-restaurant order shows "From r1 and r2" under its id. While it is `dispatched`, its
+  status words say "Heading to 2 restaurants" or "1 of 2 pickups made"; its details give
+  both restaurants and both ready times.
+- A courier whose record has `offline` true reads "Offline", or "Offline · finishing N
+  orders" while it still holds some, in place of its shift word; `courier-{id}-status` keeps
+  the API's status. An "Offline" chip narrows the list to those couriers, and "Idle" counts
+  only couriers who are idle and not offline, since an offline courier takes no order.
+
 ### The stage-2 starting policy (`DISPATCH_POLICY=baseline2`)
 
 `app/policies/baseline2.py` is the spec's stage-2 starting policy, the zero mark of the

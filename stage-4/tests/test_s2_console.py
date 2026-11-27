@@ -198,8 +198,10 @@ def test_the_status_filter_shows_the_matching_orders(svc, page):
     wait_for_day(page)
     select = tid(page, "orders-status")
     assert select.evaluate("e => e.tagName") == "SELECT"
-    assert select.evaluate("e => [...e.options].map(o => o.value)") == STATUSES
-    for status in STATUSES[1:] + [""]:
+    # stage 4: "`orders-status` has a sixth option, `cancelled`." (this day has none)
+    options = STATUSES + ["cancelled"]
+    assert select.evaluate("e => [...e.options].map(o => o.value)") == options
+    for status in options[1:] + [""]:
         select.select_option(status)
         page.wait_for_load_state("networkidle")
         check_day(page, svc, status)
