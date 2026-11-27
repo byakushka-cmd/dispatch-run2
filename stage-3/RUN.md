@@ -177,3 +177,24 @@ the traffic table (20 seconds a block all day without one), each courier's `shif
 version 3. An import also takes a stage-1 (version 1) or stage-2 (version 2) document: no
 order is scheduled, no courier has a shift, a block takes 20 seconds all day, and a courier's
 previous report is its latest pickup or delivery.
+
+### The stage-3 core (`app/service.py`)
+
+- Reset: `traffic` is checked (at least one entry, the first `from` 0, `from` rising strictly,
+  `seconds_per_block` an integer from 5 to 120) and kept as `[[from, seconds_per_block]]`; a
+  courier's `shift` is checked (integers, `0 ≤ start < end`). Either fault is `422`.
+- `POST /orders` with `scheduled_for`: an integer of at least `at + prep_seconds`, checked
+  with the rest of the body (before the repeated-key and `stale_time` checks); `ready_at` is
+  then `scheduled_for`, and the promise uses the rate at `ready_at`.
+- Reports: `stale_time` only for an `at` lower than the courier's previous accepted report
+  (`Courier.reported_at`) or, for `picked_up` of an order it holds, lower than the order's
+  `dispatched_at`. The stop takes effect at the report's own `at`; the highest accepted `at`
+  (`state.at`) only rises. Other requests keep the stage-1 rule against `state.at`.
+- Dispatches, the policy's and the safety net's, go only to couriers on shift at `state.at`,
+  the highest accepted `at`, which is when they are made. A courier keeps what it holds after
+  its shift ends.
+- Recorded reading: "a dispatch names a courier who is on shift at the request's `at`" is
+  read with "dispatches in its response are made at the highest accepted `at`": for a late
+  report the shift is checked at `state.at`. A courier on shift when it made the stop but off
+  shift at `state.at` gets nothing new, and one on shift at `state.at` can be given an order
+  in that response. The invariant-4 check of the shipped world uses the same time.
