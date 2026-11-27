@@ -230,3 +230,30 @@ previous report is its latest pickup or delivery.
   report the shift is checked at `state.at`. A courier on shift when it made the stop but off
   shift at `state.at` gets nothing new, and one on shift at `state.at` can be given an order
   in that response. The invariant-4 check of the shipped world uses the same time.
+
+### The stage-3 starting policy (`DISPATCH_POLICY=baseline3`)
+
+`app/policies/baseline3.py` is the spec's stage-3 starting policy, the zero mark of a stage-3
+day: baseline2 (above) with the three changes and nothing else. `tools/test_baseline3.py`
+checks each sentence of the changes on hand-built states; `tools/bench.py` (stage-3 days by
+default) compares another policy with it. Where the text leaves a choice open, it does this:
+
+- Every trip of a plan takes `state.travel(..., t)`, `t` being when the courier leaves:
+  now or `left_at` for the first stop, and after any wait for the food at a pickup.
+- "A courier whose last report was late leaves its stop no earlier than the highest
+  accepted `at` then" holds through the core: after a late report a courier with stops left
+  sets out at the highest accepted `at` (its `left_at`), and a plan of a courier on its way
+  starts from `left_at`.
+- A plan starts at the later of now and its shift's start, except for a courier on its way
+  (which set out on shift). "Leave for an order's pickup at or after the end of its shift"
+  is checked like the `promised_by` rule, at the moment the courier leaves the stop before
+  it; the next stop of a courier on its way is not checked. The rule covers the pickups of
+  orders already held too, as the stage-2 rules do.
+- "Within that time": the request's highest accepted `at` is at least `ready_at − 1800`.
+  Orders passed over keep their place in the plan and use no room.
+- A courier off shift at the highest accepted `at` is dispatched nothing (stage-3
+  "Shifts": a dispatch names a courier on shift); its route still follows its plan.
+- The search stays exact: since a trip's time depends on when it starts, leaving later can
+  arrive earlier, so a plan that is impossible as it stands is still searched for insertions
+  before its first impossible stop. A test compares the search with trying every pair of
+  positions on thousands of random plans, traffic tables and shifts.
