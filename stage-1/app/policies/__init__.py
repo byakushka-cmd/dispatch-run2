@@ -14,7 +14,7 @@ from __future__ import annotations
 import importlib
 import os
 
-DEFAULT = "greedy"
+DEFAULT = "planner"
 
 
 def make(name: str | None = None):
