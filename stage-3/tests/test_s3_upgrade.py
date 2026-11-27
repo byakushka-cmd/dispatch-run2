@@ -63,9 +63,11 @@ def test_a_day_moves_from_an_earlier_stage_to_stage_3(svc, stage):
         played.stage = 3
         played.replay_last()
         sim.audit(played)              # no shift, nothing scheduled, estimates at 20 s a block
-        for rec in expect(svc.couriers(), 200).json()["couriers"]:
+        ops = day["reset"]["ops_token"]
+        for rec in expect(svc.couriers(token=ops), 200).json()["couriers"]:
             assert rec["shift"] is None, rec
-        for order in expect(svc.orders(limit=200), 200).json()["orders"]:
+        for order in expect(svc.req("GET", "/orders", token=ops, params={"limit": 200}),
+                            200).json()["orders"]:
             assert order["scheduled_for"] is None, order
         played.play()
         sim.audit(played)
