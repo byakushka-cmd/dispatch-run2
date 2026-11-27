@@ -108,12 +108,13 @@ class Courier:  # pylint: disable=too-many-instance-attributes
         return len(self.order_ids) < self.capacity
 
     def public(self) -> dict:
-        """The courier record (stage 2, The courier record)."""
+        """The courier record (stage 2, The courier record; stage 3 adds `shift`)."""
         return {"courier_id": self.courier_id, "status": self.status,
                 "location": {"x": self.x, "y": self.y}, "order_id": self.order_id,
                 "delivered_count": self.delivered_count, "capacity": self.capacity,
                 "order_ids": list(self.order_ids),
-                "route": [dict(s) for s in self.route]}
+                "route": [dict(s) for s in self.route],
+                "shift": dict(self.shift) if self.shift is not None else None}
 
 
 @dataclass
@@ -136,13 +137,14 @@ class Order:  # pylint: disable=too-many-instance-attributes
     scheduled_for: int | None = None   # stage 3, Scheduled orders; None if not scheduled
 
     def public(self) -> dict:
-        """The order object of §6."""
+        """The order object of §6 (stage 3 adds `scheduled_for`)."""
         return {"order_id": self.order_id, "customer_id": self.customer_id,
                 "restaurant_id": self.restaurant_id, "dropoff": {"x": self.dx, "y": self.dy},
                 "price": self.price, "status": self.status, "placed_at": self.placed_at,
                 "ready_at": self.ready_at, "promised_by": self.promised_by,
                 "courier_id": self.courier_id, "dispatched_at": self.dispatched_at,
-                "picked_up_at": self.picked_up_at, "delivered_at": self.delivered_at}
+                "picked_up_at": self.picked_up_at, "delivered_at": self.delivered_at,
+                "scheduled_for": self.scheduled_for}
 
 
 @dataclass
