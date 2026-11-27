@@ -94,7 +94,8 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
         highest accepted `at`. Every courier holding an order is on its way."""
         self.at = at
         for o in orders:
-            self.orders[o["order_id"]] = {**o, "pay": 0}
+            # stage-3 Upgrades: no order of an earlier stage's export is scheduled
+            self.orders[o["order_id"]] = {"scheduled_for": None, **o, "pay": 0}
         for cid, rec in couriers.items():
             c = self.couriers[cid]
             c.update(location=dict(rec["location"]), delivered_count=rec["delivered_count"])
