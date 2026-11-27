@@ -250,6 +250,12 @@ def test_an_offline_courier_is_named_offline_and_can_be_shown_alone(svc, page):
     # the exact status stays the API's
     assert text(page, "courier-k-gone-status") == "to_dropoff"
     assert text(page, "courier-k-gone-idle-status") == "idle"
+    # in words, a courier who went offline holding nothing is not free to take an order
+    assert page.locator('[data-testid="courier-k-gone-idle"] td.status .pill').inner_text() \
+        == "Offline for the day"
+    assert page.locator('[data-testid="courier-k-idle"] td.status .pill').inner_text() == "Idle"
+    assert page.locator('[data-testid="courier-k-gone"] td.status .pill').inner_text() \
+        == "Heading to a drop-off"
     assert page.locator("#c-offline").inner_text() == "2"
     assert page.locator("#c-idle").inner_text() == "1"     # an offline courier takes no order
 

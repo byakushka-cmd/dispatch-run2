@@ -28,6 +28,8 @@ const COURIER_WORDS = {
   to_pickup: "Heading to a pickup",
   to_dropoff: "Heading to a drop-off",
 };
+// Stage 4: an offline courier holding nothing is idle to the API, but takes no order.
+const OFFLINE_IDLE = "Offline for the day";
 
 const $ = (id) => document.getElementById(id);
 let view = { day: null, alertKind: "all", courierShow: "all", alertsAll: false };
@@ -566,7 +568,8 @@ function renderCouriers(day) {
       class: onShift && !gone ? null : "off",
     },
       el("th", { scope: "row", class: "id", text: c.courier_id }),
-      statusCell(c.status, COURIER_WORDS[c.status], `courier-${c.courier_id}-status`, "courier"),
+      statusCell(c.status, gone && c.status === "idle" ? OFFLINE_IDLE : COURIER_WORDS[c.status],
+        `courier-${c.courier_id}-status`, "courier"),
       shiftCell(c, at),
       el("td", { class: "load" }, meter,
         el("span", { "data-testid": `courier-${c.courier_id}-load`, text: `${held}/${c.capacity}` })),
