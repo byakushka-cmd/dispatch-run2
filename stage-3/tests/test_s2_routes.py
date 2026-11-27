@@ -11,7 +11,7 @@ from shadow import Driver, busy_orders, mixed_town
 
 STOP_KEYS = {"order_id", "action"}
 COURIER_KEYS = {"courier_id", "status", "location", "order_id", "delivered_count",
-                "capacity", "order_ids", "route"}
+                "capacity", "order_ids", "route", "shift"}           # stage 3 adds shift
 
 
 # -- every answer carries routes -------------------------------------------------

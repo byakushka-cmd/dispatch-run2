@@ -47,7 +47,9 @@ def test_a_stage_1_export_imports_and_answers_as_before(svc):
     upgrade(svc)
     replay_all(svc)
     for order in DATA["orders"]:
-        assert expect(svc.order(order["order_id"]), 200).json() == order
+        # stage-3 Upgrades: no order in an earlier stage's export is scheduled
+        assert expect(svc.order(order["order_id"]), 200).json() == {**order,
+                                                                     "scheduled_for": None}
     assert svc.summary() == DATA["summary"]
     assert expect(svc.ledger(), 200).json()["entries"] == DATA["ledger"]
 
@@ -66,7 +68,8 @@ def test_upgraded_couriers_have_capacity_one_and_derived_routes(svc):
             route = [{"order_id": oid, "action": "pickup"}, {"order_id": oid, "action": "dropoff"}]
         else:
             route = [{"order_id": oid, "action": "dropoff"}]
-        assert rec == {**old, "capacity": 1, "order_ids": [oid] if oid else [], "route": route}
+        assert rec == {**old, "capacity": 1, "order_ids": [oid] if oid else [], "route": route,
+                       "shift": None}           # stage-3 Upgrades: no courier has a shift
 
 
 def test_the_upgraded_day_continues_at_stage_2(svc):

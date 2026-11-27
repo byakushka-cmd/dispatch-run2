@@ -110,7 +110,13 @@ def test_idempotency_key_reuse_before_stale_time(svc):
 
 
 def test_stale_time_before_state(svc):
-    order, _ = svc.accepted(100)
-    expect(svc.tick(900), 200)
-    # wrong_order would be the state failure; stale_time comes first.
-    expect(svc.report("c1", "picked_up", "nonexistent", 800), 409, "stale_time")
+    """A report is stale before the courier's previous accepted report (stage-3 Late
+    reports); wrong_order would be the state failure, and stale_time comes first."""
+    order, ds = svc.accepted(100)
+    cid, d_at = svc.until_dispatched(order, ds, 100)
+    picked = max(d_at, order["ready_at"])
+    expect(svc.report(cid, "picked_up", order["order_id"], picked), 200)
+    expect(svc.tick(picked + 900), 200)
+    expect(svc.report(cid, "picked_up", "nonexistent", picked - 1), 409, "stale_time")
+    # below the highest accepted at but not below its previous report: not stale
+    expect(svc.report(cid, "picked_up", "nonexistent", picked + 1), 409, "wrong_order")

@@ -79,7 +79,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
             self.couriers[c["courier_id"]] = {
                 "capacity": c.get("capacity", 1), "held": [], "route": [],
                 "on_way": False, "location": dict(c["location"]), "delivered_count": 0,
-                "token": c["token"]}
+                "token": c["token"], "shift": c.get("shift")}
         self.orders: dict = {}
         self.ledger: list = []
         self.at = 0
@@ -108,7 +108,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
 
     # -- the spec's views ----------------------------------------------------
     def record(self, courier_id: str) -> dict:
-        """The stage-2 courier record."""
+        """The courier record (stage 2; stage 3 adds `shift`)."""
         c = self.couriers[courier_id]
         route = [stop_dict(s) for s in c["route"]]
         return {"courier_id": courier_id,
@@ -116,7 +116,7 @@ class Shadow:  # pylint: disable=too-many-instance-attributes
                 ("to_pickup" if route[0]["action"] == "pickup" else "to_dropoff"),
                 "location": c["location"], "order_id": route[0]["order_id"] if route else None,
                 "delivered_count": c["delivered_count"], "capacity": c["capacity"],
-                "order_ids": list(c["held"]), "route": route}
+                "order_ids": list(c["held"]), "route": route, "shift": c["shift"]}
 
     def summary(self) -> dict:
         done = [o for o in self.orders.values() if o["delivered_at"] is not None]
