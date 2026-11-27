@@ -144,3 +144,31 @@ def test_routes_hold_only_the_held_orders_pickup_before_dropoff():
         for oid in held:
             assert stops.index((oid, P)) < stops.index((oid, D))
     assert planner2.TICK == 60
+
+
+def test_a_late_planned_order_moves_to_a_plan_that_delivers_it_sooner():
+    # c1 carries o1 50 blocks away; o2 is planned behind it and would arrive 500 s late.
+    # c2 is busy only with a dropoff next door, so o2 fits after it in time.
+    state = town(Courier("c1", "t", 100, 100), Courier("c2", "t", 100, 100))
+    hold(state, state.couriers["c1"], order("o1", dx=100, dy=150, ready_at=0), picked=True)
+    hold(state, state.couriers["c2"], order("o3", dx=100, dy=101, ready_at=0), picked=True)
+    late = order("o2", dx=100, dy=150, ready_at=0, promised_by=2500)
+    state.add_order(late)
+    state.plan["plans"]["c1"] += [["o2", P], ["o2", D]]
+    decide(Policy(), state)
+    assert state.plan["plans"]["c1"] == [["o1", D]]
+    assert state.plan["plans"]["c2"] == [["o3", D], ["o2", P], ["o2", D]]
+    assert state.plan["replanned_at"] == 0
+
+
+def test_an_unused_courier_takes_an_order_off_a_booked_plan():
+    # o2 goes to c1 on the tie (lowest courier_id), behind o1: c1's plan then ends at 3000,
+    # past the horizon. c2 is idle with an empty plan and delivers o2 as well, and sooner.
+    state = town(Courier("c1", "t", 100, 100), Courier("c2", "t", 100, 100))
+    hold(state, state.couriers["c1"], order("o1", dx=100, dy=150, ready_at=0), picked=True)
+    policy = Policy()
+    assert place(policy, state, order("o2", dx=100, dy=150, ready_at=0, promised_by=5000))
+    assert state.plan["plans"]["c1"] == [["o1", D], ["o2", P], ["o2", D]]
+    dispatches, _ = decide(policy, state)
+    assert dispatches == [("c2", "o2")]
+    assert state.plan["plans"]["c1"] == [["o1", D]]

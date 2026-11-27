@@ -5,7 +5,7 @@ Like the stage-2 starting policy (`baseline2.py`) this keeps a plan of stops per
 values a plan by making its stops in turn, calls a plan impossible on the same three rules
 (capacity, leaving for a pickup after `promised_by`, arriving more than 1800 s late), and
 puts a new order where a plan's value rises most (lowest `courier_id`, then the earliest
-pickup and dropoff positions, on a tie). It differs in four ways:
+pickup and dropoff positions, on a tie). It differs in five ways:
 
 1. Late binding. A planned order is dispatched only when the courier must leave for its
    pickup now: it is the first stop of the plan of a courier that is not on its way (one
@@ -24,6 +24,10 @@ pickup and dropoff positions, on a tie). It differs in four ways:
    refused on price.
 4. Orphans. A waiting order no plan holds (after an upgrade import, whose plan is empty) is
    placed again, where it fits best, else after the plan that ends first.
+5. Pulling. A courier that is idle with an empty plan takes an undispatched order off a
+   plan that runs past `HORIZON`, when the planned value does not fall: it frees the busy
+   courier's time for the orders still to come, worth `PULL` per second its plan ends
+   sooner.
 
 Everything the policy keeps is in `state.plan` (`plans`, as in the starting policy, and
 `replanned_at`), so it is journaled, restored after a restart and exported.
@@ -41,6 +45,7 @@ TICK = 60              # §8: ticks arrive every 60 seconds
 EVERY = 60             # re-plan at most once per this many seconds of the day
 BUDGET = 50            # orders tried per re-plan
 GAIN = 100             # least gain in planned value (agorot) to move an order
+PULL = 1.0             # value of a second saved on a booked plan, when an unused courier pulls
 
 
 def run(line: Timeline, stops):
@@ -221,10 +226,47 @@ class Policy(Starting):
                 now[courier_id] = (stops, *run(start(state, state.couriers[courier_id],
                                                      strict=False), stops))
 
+    def _pull(self, state, plans) -> None:
+        """Each unused courier (idle, empty plan) takes at most one undispatched order off a
+        booked plan, when the planned value does not fall and the value plus `PULL` per
+        second the booked plan's end comes nearer gains at least `GAIN`."""
+        unused = [c for c in sorted(plans) if not plans[c] and not state.couriers[c].order_ids]
+        if not unused:
+            return
+        now = self._now(state, plans)
+        for donor in sorted(plans):
+            if not unused:
+                return
+            stops, value, end = now[donor]
+            if end <= state.at + HORIZON:
+                continue
+            held = set(state.couriers[donor].order_ids)
+            for order_id in [i for i, a in plans[donor] if a == PICKUP and i not in held]:
+                kept = [s for s in plans[donor] if s[0] != order_id]
+                got = run(start(state, state.couriers[donor], strict=False),
+                          self._stops(state, kept))
+                order = state.orders[order_id]
+                pickup, dropoff = Stop(state, order, PICKUP), Stop(state, order, DROPOFF)
+                best = None
+                for courier_id in unused:
+                    other = state.couriers[courier_id]
+                    found = best_place(start(state, other, strict=True), [], pickup, dropoff, 0)
+                    if found is not None and (best is None or found[0] > best[0]):
+                        best = (found[0], courier_id)
+                if best is None:
+                    continue
+                gain = got[0] + best[0] - value
+                if gain >= 0 and gain + PULL * (end - got[1]) >= GAIN:
+                    plans[donor] = kept
+                    plans[best[1]] += [[order_id, PICKUP], [order_id, DROPOFF]]
+                    unused.remove(best[1])
+                    break
+
     # -- every request ----------------------------------------------------------------------
     def decide(self, state) -> tuple[list, dict]:
         plans = self._reconciled(state)
         self._replan(state, plans)
+        self._pull(state, plans)
         dispatches, routes = [], {}
         for courier_id in sorted(plans):
             courier = state.couriers[courier_id]
