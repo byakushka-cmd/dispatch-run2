@@ -178,10 +178,10 @@ prints value, ceiling and score per day. Where its text leaves a choice open, it
 
 ### The stage-2 default policy (`planner2`)
 
-`app/policies/planner2.py` is the default (no `DISPATCH_POLICY` set). It keeps the starting
-policy's plans of stops, its rules for an impossible plan and its placement (where the plan's
-value rises most; lowest `courier_id`, then the earliest positions, on a tie), and differs in
-five ways:
+`app/policies/planner2.py` was the stage-2 default (stage 3's is `planner3`, below). It
+keeps the starting policy's plans of stops, its rules for an impossible plan and its
+placement (where the plan's value rises most; lowest `courier_id`, then the earliest
+positions, on a tie), and differs in five ways:
 
 - Late binding: a planned order is dispatched only when its courier must leave for the pickup
   now (an idle courier leaving at the next tick would arrive after `ready_at`, or the courier
@@ -257,3 +257,57 @@ default) compares another policy with it. Where the text leaves a choice open, i
   arrive earlier, so a plan that is impossible as it stands is still searched for insertions
   before its first impossible stop. A test compares the search with trying every pair of
   positions on thousands of random plans, traffic tables and shifts.
+
+### The stage-3 default policy (`planner3`)
+
+`app/policies/planner3.py` is the default (no `DISPATCH_POLICY` set). It is planner2 (above)
+planned with baseline3's timeline: each trip takes the rate in force when it starts, a plan
+starts no earlier than its courier's shift, a courier does not leave for a pickup at or after
+its shift ends, and the insertion search stays exact under traffic. Four more changes:
+
+- Binding late: a pickup is dispatched when an idle courier leaving at the next tick, at the
+  rate then, would reach the restaurant after `ready_at`, or when the next tick is at or after
+  the end of its shift. Nothing is dispatched to a courier off shift.
+- How booked the fleet is counts only couriers who work in the next 30 minutes.
+- Courier time is counted in trips: a plan's end, for admission's price, for how booked a
+  courier is and for what pulling saves, is its start plus its trips, without the waits for
+  food. Pricing the wait for a scheduled order's food as work refused most scheduled orders.
+- 8 agorot a second of trips when every courier is booked (planner2: 12 a second of plan).
+
+Its state is planner2's (`plans`, `replanned_at` in `state.plan`), so a stage-2 export's plan
+state carries over unchanged. `tools/test_planner3.py` checks each change on hand-built states.
+
+Measured on stage-3 days of the shipped simulator, with its audit on every day. The score is
+the share of the way from baseline3's value to the day's ceiling, clipped at 0. The seeds
+31000-31019 were used to choose the changes; 39000-39009 were played once, at the end:
+
+| days (hold-out seeds) | mean score | lowest day | days not above baseline3 |
+|---|---|---|---|
+| 150x10, 10 days | 0.147 | 0.008 | 0 |
+| 300x10, 10 days | 0.117 | 0.043 | 0 |
+| 300x20, 10 days | 0.261 | 0.162 | 0 |
+| 600x15, 10 days | 0.146 | 0.091 | 0 |
+| 1500x40, 10 days | 0.190 | 0.157 | 0 |
+| 3000x120, 10 days | 0.296 | 0.255 | 0 |
+| 5000x200, 5 days | 0.313 | 0.301 | 0 |
+| 1500x40 rush mix, 5 days | 0.153 | 0.131 | 0 |
+
+The rush mix is `tools/bench.py --mix rush`: the simulator's day with heavier rush-hour
+traffic and every courier on one of three shifts. The days most at risk are the smallest
+(150x10 and 300x10). There a handful of orders decides the day, and baseline3 already makes
+about 60% of the ceiling on some of them.
+
+What was tried on the dev seeds, mean change in score against the kept version:
+
+| change | small sizes (80 days) | 1500x40 and 3000x120 (20 days) |
+|---|---|---|
+| without the working-couriers share | −0.017 (50 days down) | −0.041 (17 down) |
+| plan end with the waits (planner2's), PRICE 8 | −0.034 (60 down) | −0.036 (19 down) |
+| plan end with the waits, PRICE 12 | −0.033 (61 down) | −0.025 (17 down) |
+| SHARE 0.5 instead of 0.25 | −0.001 (40 down, 40 up) | +0.003 (7 down, 13 up) |
+| SHARE 0.75 | −0.032 (61 down) | −0.009 (16 down) |
+| PRICE 6 | −0.006 (43 down) | −0.001 (11 down) |
+| moving a late order within its own plan too | +0.001 (23 up, 19 down) | −0.003 (10 down, 10 up) |
+
+The SHARE and PRICE 6 rows were measured on a version that also moved orders within their own
+plans, and against that version. The neutral changes were left out.
