@@ -10,17 +10,18 @@ import hashlib
 import json
 
 from .errors import invalid, is_int, require_list, require_object
-from .model import (COURIER_STATUSES, DELIVERED, DISPATCHED, IDLE, ORDER_STATUSES, PICKED_UP,
-                    PLACED, TO_DROPOFF, TO_PICKUP, State)
+from .model import (DELIVERED, DISPATCHED, DROPOFF, ORDER_STATUSES, PICKED_UP, PICKUP,
+                    PLACED, State)
 
 FORMAT = "dispatch-export"
-VERSION = 1
+VERSION = 2            # stage 2's own documents; stage 1's were version 1
 
 RESTAURANT_FIELDS = ("restaurant_id", "x", "y", "prep_seconds")
-COURIER_FIELDS = ("courier_id", "token", "x", "y", "status", "order_id", "delivered_count")
+COURIER_FIELDS = ("courier_id", "token", "x", "y", "capacity", "order_ids", "route", "on_way",
+                  "left_at", "delivered_count")
 ORDER_FIELDS = ("order_id", "customer_id", "restaurant_id", "dx", "dy", "price", "placed_at",
                 "ready_at", "promised_by", "status", "courier_id", "dispatched_at",
-                "picked_up_at", "delivered_at")
+                "picked_up_at", "delivered_at", "pay")
 LEDGER_FIELDS = ("order_id", "courier_id", "restaurant_id", "price", "restaurant", "courier",
                  "platform")
 STATE_FIELDS = ("restaurants", "couriers", "customers", "ops_token", "orders", "ledger", "at",
@@ -117,10 +118,21 @@ def parse_import(doc) -> tuple[State, dict]:
         _int(item["x"], "courier x", 0, 399)
         _int(item["y"], "courier y", 0, 399)
         _int(item["delivered_count"], "delivered_count")
-        if item["status"] not in COURIER_STATUSES or cid in couriers:
-            _fail("courier status or id")
-        if (item["status"] == IDLE) != (item["order_id"] is None):
-            _fail("courier order_id")
+        _int(item["capacity"], "capacity", 1, 4)
+        if cid in couriers:
+            _fail("courier_id repeated")
+        ids = require_list(item["order_ids"], "order_ids")
+        if not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids) \
+                or len(ids) > item["capacity"]:
+            _fail("courier order_ids")
+        for place in require_list(item["route"], "route"):
+            _exact(place, ("order_id", "action"), "route stop")
+            if place["order_id"] not in ids or place["action"] not in (PICKUP, DROPOFF):
+                _fail("route stop")
+        if not isinstance(item["on_way"], bool) \
+                or item["on_way"] != (_opt_int(item["left_at"], "left_at") is not None) \
+                or (item["on_way"] and not item["route"]):
+            _fail("courier on_way")
         couriers[cid] = item
     orders, held = {}, {}
     for item in require_list(raw["orders"], "state.orders"):
@@ -148,17 +160,20 @@ def parse_import(doc) -> tuple[State, dict]:
             if item["courier_id"] not in couriers:
                 _fail("order courier")
             if status in (DISPATCHED, PICKED_UP):
-                held[item["courier_id"]] = (oid, status)
+                held.setdefault(item["courier_id"], {})[oid] = status
+        _int(item["pay"], "pay")
         orders[oid] = item
     for cid, item in couriers.items():
-        want = {DISPATCHED: TO_PICKUP, PICKED_UP: TO_DROPOFF}
-        holding = held.get(cid)
-        if item["order_id"] is None:
-            if holding is not None:
-                _fail("courier holds an order")
-        elif holding is None or holding[0] != item["order_id"] \
-                or want[holding[1]] != item["status"]:
-            _fail("courier order")
+        holding = held.get(cid, {})
+        if sorted(holding) != sorted(item["order_ids"]):
+            _fail("courier order_ids")
+        need = sorted([(oid, DROPOFF) for oid in holding] +
+                      [(oid, PICKUP) for oid, st in holding.items() if st == DISPATCHED])
+        route = [(place["order_id"], place["action"]) for place in item["route"]]
+        if sorted(route) != need or any(
+                route.index((oid, PICKUP)) > route.index((oid, DROPOFF))
+                for oid, action in route if action == PICKUP):
+            _fail("courier route")
     seen = set()
     for entry in require_list(raw["ledger"], "state.ledger"):
         _exact(entry, LEDGER_FIELDS, "ledger entry")
