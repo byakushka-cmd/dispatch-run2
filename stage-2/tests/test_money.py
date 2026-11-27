@@ -3,6 +3,8 @@ from conftest import R1, expect, travel
 
 
 def split(price, restaurant_loc, dropoff):
+    """The town's couriers have capacity 1, so an order rides its pickup-to-dropoff leg
+    alone (n = 1) and stage-2 Shared travel gives exactly the stage-1 `10 x blocks`."""
     blocks = abs(restaurant_loc["x"] - dropoff["x"]) + abs(restaurant_loc["y"] - dropoff["y"])
     restaurant = price * 70 // 100
     courier = min(600 + 10 * blocks, price - restaurant)
