@@ -14,7 +14,7 @@ from test_transfer_restart import kill_restart, needs_container
 
 ORDER_FIELDS = ("order_id", "customer_id", "restaurant_id", "dropoff", "price", "status",
                 "placed_at", "ready_at", "promised_by", "courier_id", "dispatched_at",
-                "picked_up_at", "delivered_at")
+                "picked_up_at", "delivered_at", "scheduled_for")   # stage 3 adds scheduled_for
 
 
 def past_order(order: dict, t: int) -> dict | None:

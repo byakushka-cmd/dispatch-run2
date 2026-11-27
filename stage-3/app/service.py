@@ -142,6 +142,19 @@ class Service:
             raise conflict("stale_time", f"at {at} is before the latest accepted at "
                                          f"{self.state.at}")
 
+    def _stale_report(self, courier: Courier, event, order_id, at: int) -> None:
+        """Stage 3, Late reports: a report may be below the highest accepted `at`; it is
+        stale only before the courier's previous accepted report or, for `picked_up`, before
+        the order was dispatched to it."""
+        if courier.reported_at is not None and at < courier.reported_at:
+            raise conflict("stale_time", f"at {at} is before this courier's previous report "
+                                         f"at {courier.reported_at}")
+        order = self.state.orders.get(order_id)
+        if event == "picked_up" and order_id in courier.order_ids \
+                and order.dispatched_at is not None and at < order.dispatched_at:
+            raise conflict("stale_time", f"at {at} is before the order was dispatched at "
+                                         f"{order.dispatched_at}")
+
     def _keyed(self, req, caller, body, work):
         """Run a keyed mutation: replay a repeat, else run `work` and store its response
         durably together with the changes it made."""
@@ -183,8 +196,11 @@ class Service:
 
     @staticmethod
     def _parse_reset(body) -> State:
-        require_object(body, "body", ("restaurants", "couriers", "customers", "ops_token"))
+        require_object(body, "body", ("restaurants", "couriers", "customers", "ops_token"),
+                       ("traffic",))
         state = State(ops_token=require_str(body["ops_token"], "ops_token"), seeded=True)
+        if "traffic" in body:
+            state.traffic = _parse_traffic(body["traffic"])
         tokens = {state.ops_token}
         for i, raw in enumerate(require_list(body["restaurants"], "restaurants")):
             where = f"restaurants[{i}]"
@@ -197,7 +213,8 @@ class Service:
             state.restaurants[rid] = Restaurant(rid, x, y, prep)
         for i, raw in enumerate(require_list(body["couriers"], "couriers")):
             where = f"couriers[{i}]"
-            require_object(raw, where, ("courier_id", "location", "token"), ("capacity",))
+            require_object(raw, where, ("courier_id", "location", "token"),
+                           ("capacity", "shift"))
             cid = require_str(raw["courier_id"], f"{where}.courier_id")
             x, y = require_location(raw["location"], f"{where}.location")
             token = require_str(raw["token"], f"{where}.token")
@@ -205,7 +222,8 @@ class Service:
             if cid in state.couriers or token in tokens:
                 raise invalid(f"{where} repeats an id or a token")
             tokens.add(token)
-            state.couriers[cid] = Courier(cid, token, x, y, capacity=capacity)
+            shift = _parse_shift(raw["shift"], f"{where}.shift") if "shift" in raw else None
+            state.couriers[cid] = Courier(cid, token, x, y, capacity=capacity, shift=shift)
         for i, raw in enumerate(require_list(body["customers"], "customers")):
             where = f"customers[{i}]"
             require_object(raw, where, ("customer_id", "token"))
@@ -230,21 +248,27 @@ class Service:
     # §6 orders
     def _place(self, req, caller):
         body = self._json(req)
-        require_object(body, "body", ("restaurant_id", "dropoff", "price", "at"))
+        require_object(body, "body", ("restaurant_id", "dropoff", "price", "at"),
+                       ("scheduled_for",))
         if not isinstance(body["restaurant_id"], str) \
                 or body["restaurant_id"] not in self.state.restaurants:
             raise invalid("restaurant_id is not a known restaurant")
         dx, dy = require_location(body["dropoff"], "dropoff")
         price = require_int(body["price"], "price", 1000, 100000)
         at = require_int(body["at"], "at", 0)
+        place = self.state.restaurants[body["restaurant_id"]]
+        scheduled = None
+        if "scheduled_for" in body:
+            # stage 3, Scheduled orders: no earlier than the restaurant can have it ready
+            scheduled = require_int(body["scheduled_for"], "scheduled_for",
+                                    at + place.prep_seconds)
 
         def work():
             self._stale(at)
-            place = self.state.restaurants[body["restaurant_id"]]
-            ready = at + place.prep_seconds
+            ready = at + place.prep_seconds if scheduled is None else scheduled
             order = Order(order_id=f"o{self.state.next_order:06d}", customer_id=caller[1],
                           restaurant_id=place.restaurant_id, dx=dx, dy=dy, price=price,
-                          placed_at=at, ready_at=ready,
+                          placed_at=at, ready_at=ready, scheduled_for=scheduled,
                           promised_by=ready + self.state.travel(place.x, place.y, dx, dy,
                                                                 ready) + 900)
             self.state.at = at
@@ -318,7 +342,7 @@ class Service:
         at = require_int(body["at"], "at", 0)
 
         def work():
-            self._stale(at)
+            self._stale_report(courier, body["event"], body["order_id"], at)
             order_id = body["order_id"]
             if order_id not in courier.order_ids:
                 raise conflict("wrong_order", "this courier does not hold that order")
@@ -328,7 +352,10 @@ class Service:
             order = self.state.orders[order_id]
             if action == PICKUP and at < order.ready_at:
                 raise conflict("not_ready", "the order is not ready yet")
-            self.state.at = at
+            # stage 3, Late reports: the stop takes effect at the report's own `at`, but the
+            # highest accepted `at` never goes down; dispatches below are made at it.
+            self.state.at = max(self.state.at, at)
+            courier.reported_at = at
             self._routes_before[courier.courier_id] = list(courier.route)
             self._travel(courier, order, action)
             courier.route.pop(0)
@@ -388,8 +415,8 @@ class Service:
 
     def _decide(self) -> tuple[list, list]:
         """Ask the policy for dispatches and routes and apply those the rules allow, make
-        sure no courier is left idle while an accepted order is undispatched past its
-        promised_by (§1.4), then answer `(dispatches, routes)`: every courier whose route
+        sure no courier on shift is left idle while an accepted order is undispatched past
+        its promised_by (§1.4; stage 3, Shifts), then answer `(dispatches, routes)`: every courier whose route
         this request changed, in courier_id order."""
         state, made = self.state, []
         decided = self.policy.decide(state)
@@ -397,7 +424,7 @@ class Service:
         for courier_id, order_id in planned:
             courier, order = state.couriers.get(courier_id), state.orders.get(order_id)
             if courier is None or order is None or not courier.has_room() \
-                    or order_id not in state.waiting:
+                    or order_id not in state.waiting or not courier.on_shift(state.at):
                 continue        # never act on a dispatch the rules forbid
             self._dispatch(courier, order, made)
         for courier_id, stops in sorted(proposed.items()):
@@ -408,7 +435,7 @@ class Service:
                           if state.orders[i].promised_by < state.at),
                          key=lambda o: (o.promised_by, o.order_id))
         for order in overdue:
-            idle = state.idle_couriers()
+            idle = [c for c in state.idle_couriers() if c.on_shift(state.at)]
             if not idle:
                 break
             place = state.restaurants[order.restaurant_id]
@@ -493,3 +520,28 @@ class Service:
                      "restaurant_total": totals[0], "courier_total": totals[1],
                      "platform_total": totals[2]}
 
+
+def _parse_traffic(value) -> list:
+    """The reset's `traffic` table (stage 3, Traffic), kept as [[from, seconds_per_block]]."""
+    table = []
+    for i, raw in enumerate(require_list(value, "traffic")):
+        where = f"traffic[{i}]"
+        require_object(raw, where, ("from", "seconds_per_block"))
+        start = require_int(raw["from"], f"{where}.from", 0)
+        rate = require_int(raw["seconds_per_block"], f"{where}.seconds_per_block", 5, 120)
+        if (not table and start != 0) or (table and start <= table[-1][0]):
+            raise invalid(f"{where}.from must be 0 for the first entry and rise strictly")
+        table.append([start, rate])
+    if not table:
+        raise invalid("traffic must have at least one entry")
+    return table
+
+
+def _parse_shift(value, where: str) -> dict:
+    """A courier's `shift` (stage 3, Shifts): integers with 0 <= start < end."""
+    require_object(value, where, ("start", "end"))
+    start = require_int(value["start"], f"{where}.start", 0)
+    end = require_int(value["end"], f"{where}.end", 0)
+    if start >= end:
+        raise invalid(f"{where}.start must be before its end")
+    return {"start": start, "end": end}
