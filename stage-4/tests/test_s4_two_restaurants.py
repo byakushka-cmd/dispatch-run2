@@ -226,3 +226,17 @@ def test_a_dispatch_adds_the_three_stops_to_the_end_of_the_route():
         expect(svc.tick(120), 200)
         assert get_courier(svc, "c1")["route"] == route(
             ("pickup", a), ("dropoff", a), ("pickup", x), ("second_pickup", x), ("dropoff", x))
+
+
+def test_a_route_with_the_dropoff_before_a_pickup_is_refused():
+    """`dropoff_first` proposes the dropoff ahead of both pickups at the dispatch, and then
+    ahead of the second pickup once the first is made: the dropoff comes after both, so the
+    service keeps the route it has each time."""
+    with local("batch+dropoff_first") as svc:
+        near(svc)
+        x = placed(svc, 10, second="r3")["order_id"]
+        body = expect(svc.tick(60), 200).json()
+        stops = route(("pickup", x), ("second_pickup", x), ("dropoff", x))
+        assert body["routes"] == [{"courier_id": "c1", "stops": stops}], body
+        body = expect(stop_report(svc, "c1", "picked_up", x, 610), 200).json()
+        assert body["courier"]["route"] == stops[1:], body

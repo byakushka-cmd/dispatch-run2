@@ -366,3 +366,35 @@ null for an order from one restaurant.
   For a two-restaurant order, the core adds the three stops at dispatch and refuses any
   proposed route that drops the second pickup, so the courier makes them in that order.
   Planning both pickups is the stage-4 policies' job.
+
+### Tests (stage 4)
+
+The stage-4 sections are tested over HTTP in `tests/test_s4_*.py`, written from `stage-4.md`:
+- `test_s4_cancels.py`: Cancellations;
+- `test_s4_offline_reports.py`: Couriers going offline;
+- `test_s4_undo_reports.py`: Undoing a report;
+- `test_s4_two_restaurants.py`: Two-restaurant orders;
+- `test_s4_upgrades.py`: Upgrades;
+- `test_s4_days.py`: whole stage-4 days.
+
+The first four
+start their own service with the scripted policy. Its `DISPATCH_SCRIPT` takes the stage-4 mode
+`reckless`, which names every courier for every order so that the service must refuse
+dispatches to cancelled orders and offline couriers. It also takes route flags joined with `+`
+(for example `batch+flip_two`), which propose reordered routes the service must take or refuse.
+`batch` skips offline couriers.
+
+The stages 1-3 tests whose exact answers stage 4 changes now expect the stage-4 fields:
+`cancelled_at` on the order, `offline` on the courier, `cancelled` in the summary, and the
+second restaurant's fields on the order and the ledger entry. The shadow model (`tests/shadow.py`)
+plays offline reports, and the `as_of` oracle (`tests/test_s2_past.py`) reads cancellations
+and orders dispatched again.
+
+The optional parts are switched on by these settings:
+- `DISPATCH_WORLD` adds stage-4 simulator days with cancels, couriers going offline, mistakes
+  and undos, and two-restaurant orders, audited half-way and at the end.
+- `DISPATCH_CONTAINER` adds a day killed twice while a mistake waits for its undo, and an
+  upgrade killed straight after its import.
+- `DISPATCH_STAGE1_URL`, `DISPATCH_STAGE2_URL` and `DISPATCH_STAGE3_URL` (closed services of
+  stages 1 to 3) add days moved here by their export.
+- `DISPATCH_FULL=1` adds a 3000-order day.
