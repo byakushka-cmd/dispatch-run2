@@ -12,6 +12,7 @@ import traceback
 from dataclasses import asdict
 
 from . import console, past, policies
+from .eta import live_order
 from .errors import (ApiError, conflict, invalid, not_found, require_int,
                      require_list, require_location, require_object, require_str)
 from .model import (DELIVERED, DISPATCHED, DROPOFF, ORDER_STATUSES, PICKED_UP, PICKUP,
@@ -278,7 +279,7 @@ class Service:
             self.state.add_order(order)
             self._touched_orders[order.order_id] = order
             dispatches, routes = self._decide()
-            return 201, {"order": order.public(), "dispatches": dispatches, "routes": routes}
+            return 201, {"order": live_order(self.state, order), "dispatches": dispatches, "routes": routes}
         return self._keyed(req, caller, body, work)
 
     def _get_order(self, req, caller):
@@ -287,7 +288,7 @@ class Service:
             raise not_found("no such order")
         if "as_of" in req.query:
             return 200, past.order_as_of(self.state, order, req.values("as_of"))
-        return 200, order.public()
+        return 200, live_order(self.state, order)
 
     def _page(self, req, known: dict):
         """`limit` and `after` query parameters."""
@@ -311,7 +312,7 @@ class Service:
             if len(rows) == limit:
                 more = True
                 break
-            rows.append(order.public())
+            rows.append(live_order(self.state, order))
         return 200, {"orders": rows, "has_more": more}
 
     # ======================================================================
