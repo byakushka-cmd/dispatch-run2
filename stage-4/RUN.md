@@ -257,8 +257,8 @@ snapshot before the import answers `204`, so a `SIGKILL` straight after it loses
 
 `app/policies/baseline3.py` is the spec's stage-3 starting policy, the zero mark of a stage-3
 day: baseline2 (above) with the three changes and nothing else. `tools/test_baseline3.py`
-checks each sentence of the changes on hand-built states; `tools/bench.py` (stage-3 days by
-default) compares another policy with it. Where the text leaves a choice open, it does this:
+checks each sentence of the changes on hand-built states; `tools/bench.py --stage 3`
+compares another policy with it. Where the text leaves a choice open, it does this:
 
 - Every trip of a plan takes `state.travel(..., t)`, `t` being when the courier leaves:
   now or `left_at` for the first stop, and after any wait for the food at a pickup.
@@ -314,7 +314,7 @@ the share of the way from baseline3's value to the day's ceiling, clipped at 0. 
 | 5000x200, 5 days | 0.313 | 0.301 | 0 |
 | 1500x40 rush mix, 5 days | 0.153 | 0.131 | 0 |
 
-The rush mix is `tools/bench.py --mix rush`: the simulator's day with heavier rush-hour
+The rush mix is `tools/bench.py --stage 3 --mix rush`: the simulator's day with heavier rush-hour
 traffic and every courier on one of three shifts. The days most at risk are the smallest
 (150x10 and 300x10). There a handful of orders decides the day, and baseline3 already makes
 about 60% of the ceiling on some of them.
@@ -467,3 +467,44 @@ The optional parts are switched on by these settings:
 - `DISPATCH_STAGE1_URL`, `DISPATCH_STAGE2_URL` and `DISPATCH_STAGE3_URL` (closed services of
   stages 1 to 3) add days moved here by their export.
 - `DISPATCH_FULL=1` adds a 3000-order day.
+
+### The stage-4 starting policy (`DISPATCH_POLICY=baseline4`)
+
+`app/policies/baseline4.py` is the spec's stage-4 starting policy, the zero mark of a stage-4
+day: baseline3 (above) with the six changes and nothing else. `tools/test_baseline4.py`
+checks each change on hand-built states, and plays each against baseline4 without that
+change, which must answer otherwise. Where the text leaves a choice open, it does this:
+
+- A two-restaurant order is planned with all three stops. It is on board, and counts once
+  against the capacity, from whichever pickup comes first. Either pickup counts as "a
+  pickup" for the stage-2 and stage-3 rules on leaving for a pickup. A plan rebuilt from
+  the state keeps all three stops.
+- The pickups are tried as an adjacent pair at every position, `pickup` then
+  `second_pickup` and the other way round, with the dropoff at every later position. On a
+  tie the earlier positions win, then `pickup` first.
+- "Within 1,800 seconds of its `ready_at`" reads the order's `ready_at`, its first
+  restaurant's, whichever pickup the plan makes first.
+- "A cancelled order leaves the plan it was in" holds through the reconciliation of the
+  plans with the state, which keeps only waiting orders. `release` runs it at once.
+- When a courier goes offline, the orders that leave its plan are the ones the core gave
+  back and the ones planned for it but not yet dispatched. Both are tried in the other
+  plans as newly placed orders are.
+- After an undo the stop taken back goes back to the front of the courier's plan, and the
+  rest of the plan keeps its order; the orders that went back to `placed` then leave it.
+- Orders re-tried after an offline report or an undo go earliest `promised_by` first, and
+  the earliest accepted on a tie. An order no plan takes is in no plan, and is dispatched
+  only by the overdue rule.
+- The overdue rule runs after the plans' dispatches. Overdue orders go earliest
+  `promised_by` first, then by `order_id`, the core's own order for its overdue rule. Idle couriers go lowest `courier_id` first,
+  and "idle" means holding no order once the plans' dispatches are made. The order's stops
+  become the front of that courier's plan.
+
+On stage-3 days (no cancellations, no one offline, no mistakes, one restaurant per order),
+baseline4 without the overdue rule gives baseline3's value on every day tried. The overdue
+rule alone moves it, since baseline3 leaves overdue orders to the core, which picks the
+nearest idle courier.
+
+`tools/bench.py` and `tools/ibench.py` play stage-4 days by default (`--stage 4`). They take
+`--mix heavy`: about three times the cancellations, a quarter of the couriers going offline
+and three times the reports sent by mistake. A heavy day is drawn by its own seeded rng on
+top of the simulator's own day.

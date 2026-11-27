@@ -2,25 +2,35 @@
 
 Usage (from anywhere, with the kickoff package's Python environment):
 
-    python stage-3/tools/bench.py --kickoff <kickoff dir> \
+    python stage-4/tools/bench.py --kickoff <kickoff dir> \
         --target baseline=http://127.0.0.1:18081 --target candidate=http://127.0.0.1:18082 \
-        --sizes 300x20,1500x40x120,5000x200x300 --seeds 1-8 --out <new check folder>
+        --sizes 300x20,1500x40x120,5000x200x300 --seeds 43000-43007 --out <new check folder>
 
-Run each target with `DISPATCH_POLICY=baseline3` (the stage-3 zero mark) or the policy to
-compare. Days are stage-3 days by default (`--stage 3`: traffic by time of day, couriers on
-shifts, scheduled orders and late reports, as the simulator draws them); `--stage 2` and
-`--stage 1` play the earlier stages' days. A size is ORDERSxCOURIERS, or
+Run each target with `DISPATCH_POLICY=baseline4` (the stage-4 zero mark) or the policy to
+compare. Days are stage-4 days by default (`--stage 4`: cancellations, couriers going offline,
+reports sent by mistake and taken back, and orders from two restaurants, on top of stage 3's
+traffic, shifts, scheduled orders and late reports, as the simulator draws them); `--stage 3`,
+`--stage 2` and `--stage 1` play the earlier stages' days. A size is ORDERSxCOURIERS, or
 ORDERSxCOURIERSxRESTAURANTS to override `--restaurants` for that size.
+
+`--mix` changes the simulator's days, each from its own seeded rng, so that the orders,
+places and couriers stay the simulator's own:
+- `rush` (stage 3 or 4): heavier rush-hour traffic and every courier on a shift (rush_mix).
+- `heavy` (stage 4): more of what stage 4 adds: about three times the cancellations, a
+  quarter of the couriers going offline and three times the reports sent by mistake
+  (heavy_mix).
 
 `--kickoff` (or env KICKOFF_DIR) is the kickoff package folder; the bench uses its simulator
 `challenges/dispatch/test/world.py`, the one the judges play days with. Each target is a
 service already running at that URL; every target plays the same days. A target named
 `baseline` is the zero mark: each other target's score on a day is the share of the way from
-the baseline's value to the day's ceiling (every order delivered on time), as in the
-participant guide. The summary gives, for each target and each size, the mean of the day
-scores (each clipped to 0..100 as judged) and the losing days: days where the target is
-worth no more than the baseline while the baseline is below 99.9% of the ceiling. The report
-is written to `<out>/bench.json`; one line per day is printed.
+the baseline's value to the day's ceiling, as in the participant guide. The ceiling is the
+sum of the prices of every order of the day, cancelled ones included: it is the same for
+every target, so it scales the scores but never reorders them. The summary gives, for each
+target and each size, the mean of the day scores (each clipped to 0..100 as judged) and the
+losing days: days where the target is worth no more than the baseline while the baseline is
+below 99.9% of the ceiling. The report is written to `<out>/bench.json`; one line per day is
+printed. tools/ibench.py plays the same days in-process, without HTTP.
 """
 from __future__ import annotations
 
@@ -105,6 +115,55 @@ def rush_mix(day: dict) -> dict:
         begin, end = rng.choice(SHIFTS)
         courier["shift"] = {"start": minute(begin),
                             "end": length + 7200 if end is None else minute(end)}
+    return day
+
+
+# The heavy mix: the simulator's stage-4 day of a size, with more of what stage 4 adds. It
+# is drawn by its own rng, seeded "<seed>-heavy": the simulator's cancellations, offline
+# couriers and second restaurants are kept, and more are added.
+HEAVY_CANCEL = 0.12        # a further share of orders cancelled (the simulator's is 0.06)
+HEAVY_OFFLINE = 0.25       # the share of couriers going offline (the simulator's is 0.12)
+HEAVY_MISTAKES = 0.06      # the share of stops reported by mistake (the simulator's is 0.02)
+MIXES = ("sim", "rush", "heavy")
+
+
+def heavy_mix(day: dict) -> dict:
+    """Make `day` (a stage-4 day of `make_day`) a heavy-mix day, in place, and return it:
+    each order not already cancelled is cancelled, 20 to 239 s after it is placed, with
+    chance HEAVY_CANCEL; couriers are added to the offline ones, each at a time in the
+    middle 70% of the day, until HEAVY_OFFLINE of them go offline; and HEAVY_MISTAKES of
+    the stops are reported by mistake first."""
+    rng = random.Random(f"{day['seed']}-heavy")
+    length = day["length"]
+    for order in day["orders"]:
+        if "cancel_at" not in order and rng.random() < HEAVY_CANCEL:
+            order["cancel_at"] = order["at"] + rng.randrange(20, 240)
+    offline = day.setdefault("offline", {})
+    online = [c["courier_id"] for c in day["reset"]["couriers"]
+              if c["courier_id"] not in offline]
+    wanted = len(day["reset"]["couriers"]) * int(100 * HEAVY_OFFLINE) // 100 - len(offline)
+    for courier_id in rng.sample(online, max(0, min(wanted, len(online)))):
+        offline[courier_id] = rng.randrange(int(length * 0.15), int(length * 0.85))
+    day["mistakes"] = {"share": HEAVY_MISTAKES}
+    return day
+
+
+def check_mix(mix: str, stage: int) -> None:
+    """Exit unless `mix` can be played at `stage`."""
+    if mix == "rush" and stage < 3:
+        sys.exit("--mix rush needs --stage 3 or 4")
+    if mix == "heavy" and stage != 4:
+        sys.exit("--mix heavy needs --stage 4")
+
+
+def make(world, seed, orders, couriers, restaurants, stage, mix) -> dict:  # pylint: disable=too-many-arguments
+    """The day bench.py and ibench.py play for these arguments."""
+    day = world.make_day(seed, orders=orders, couriers=couriers, restaurants=restaurants,
+                         stage=stage)
+    if mix == "rush":
+        rush_mix(day)
+    elif mix == "heavy":
+        heavy_mix(day)
     return day
 
 
@@ -198,15 +257,17 @@ def main() -> int:
                         help="ORDERSxCOURIERS, comma separated")
     parser.add_argument("--restaurants", type=int, default=120)
     parser.add_argument("--seeds", default="1-8")
-    parser.add_argument("--stage", type=int, default=3, choices=(1, 2, 3))
-    parser.add_argument("--mix", default="sim", choices=("sim", "rush"),
-                        help="rush: stage-3 days with heavier rush traffic and every courier "
-                             "on a shift (see rush_mix)")
+    parser.add_argument("--stage", type=int, default=4, choices=(1, 2, 3, 4))
+    parser.add_argument("--mix", default="sim", choices=MIXES,
+                        help="rush: heavier rush traffic and every courier on a shift "
+                             "(rush_mix); heavy: more cancellations, offline couriers and "
+                             "mistaken reports (heavy_mix)")
     parser.add_argument("--skip-past-audit", action="store_true",
                         help="do not fail a day on the audit's as_of part")
     parser.add_argument("--out", required=True, help="a new folder for the report")
     args = parser.parse_args()
 
+    check_mix(args.mix, args.stage)
     world = load_world(args.kickoff)
     http_class = timed(world)
     targets = dict(t.split("=", 1) for t in args.target)
@@ -215,12 +276,7 @@ def main() -> int:
     days = []
     for orders, couriers, restaurants in parse_sizes(args.sizes, args.restaurants):
         for seed in parse_range(args.seeds):
-            day = world.make_day(seed, orders=orders, couriers=couriers,
-                                 restaurants=restaurants, stage=args.stage)
-            if args.mix == "rush":
-                if args.stage != 3:
-                    sys.exit("--mix rush needs --stage 3")
-                rush_mix(day)
+            day = make(world, seed, orders, couriers, restaurants, args.stage, args.mix)
             row = {"seed": seed, "orders": orders, "couriers": couriers,
                    "restaurants": restaurants, "mix": args.mix,
                    "ceiling": sum(o["price"] for o in day["orders"]), "targets": {}}
