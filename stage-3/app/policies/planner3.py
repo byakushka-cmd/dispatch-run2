@@ -11,16 +11,57 @@ from __future__ import annotations
 from ..model import DROPOFF, PICKUP, blocks
 from .baseline2 import LATE, Impossible, Stop
 from .baseline3 import Policy as Starting
-from .baseline3 import Timeline, start
+from .baseline3 import Timeline
+from .baseline3 import start as starting
 
 SHARE = 0.25           # least value rise, as a share of price, to accept an order
-PRICE = 12.0           # value of a second of courier time when every courier is booked
+PRICE = 8.0            # value of a second of courier time when every courier is booked
 HORIZON = 1800         # a courier is booked if its plan ends later than this from now
 TICK = 60              # §8: ticks arrive every 60 seconds
 EVERY = 60             # re-plan at most once per this many seconds of the day
 BUDGET = 50            # orders tried per re-plan
 GAIN = 100             # least gain in planned value (agorot) to move an order
+ONSHIFT = True         # dev switch
+BUSY = True            # dev switch
+SELF = True            # dev switch
 PULL = 1.0             # value of a second saved on a booked plan, when an unused courier pulls
+
+
+class Line(Timeline):
+    """The starting policy's timeline that also keeps `busy`: when the courier would be
+    done if it never waited for food, the start plus every trip. A plan's `end` below is
+    its `busy`, so that waiting hours for a scheduled order's food is not counted as work
+    (admission's price, how booked the fleet is, and what pulling saves)."""
+
+    __slots__ = ("busy",)
+
+    def copy(self) -> "Line":
+        other = Line.__new__(Line)
+        other.at, other.x, other.y, other.aboard = self.at, self.x, self.y, self.aboard
+        other.value, other.capacity = self.value, self.capacity
+        other.fixed, other.strict = self.fixed, self.strict
+        other.rate, other.end, other.busy = self.rate, self.end, self.busy
+        return other
+
+    def make(self, stop) -> None:
+        trip = self.rate(self.at) * blocks(self.x, self.y, stop.x, stop.y)
+        super().make(stop)
+        self.busy += trip
+
+
+def start(state, courier, strict: bool) -> Line:
+    """The starting policy's timeline before a plan's first stop, with `busy` from then."""
+    line = starting(state, courier, strict)
+    other = Line.__new__(Line)
+    other.at, other.x, other.y, other.aboard = line.at, line.x, line.y, line.aboard
+    other.value, other.capacity = line.value, line.capacity
+    other.fixed, other.strict = line.fixed, line.strict
+    other.rate, other.end, other.busy = line.rate, line.end, line.at
+    return other
+
+
+def finish(line) -> int:
+    return line.busy if BUSY else line.at
 
 
 def run(line: Timeline, stops):
@@ -31,7 +72,7 @@ def run(line: Timeline, stops):
             line.make(item)
     except Impossible:
         return None
-    return line.value, line.at
+    return line.value, finish(line)
 
 
 def best_place(line: Timeline, stops, pickup: Stop, dropoff: Stop, first: int):
@@ -66,7 +107,7 @@ def best_place(line: Timeline, stops, pickup: Stop, dropoff: Stop, first: int):
                 for item in stops[k:]:
                     trial.make(item)
                 if best is None or trial.value > best[0]:
-                    best = (trial.value, trial.at, i, k + 1)
+                    best = (trial.value, finish(trial), i, k + 1)
             except Impossible:
                 pass
             if k == len(stops):
@@ -149,6 +190,19 @@ class Policy(Starting):
         return plans
 
     # -- placing an order -------------------------------------------------------------------
+    @staticmethod
+    def _booked(state, now) -> float:
+        """The share of couriers working in the next HORIZON seconds whose plans run past
+        them. A courier off shift for all of that time is no one's capacity."""
+        if not ONSHIFT:
+            return sum(end > state.at + HORIZON for _, _, end in now.values()) / len(now)
+        working = [end for courier_id, (_, _, end) in now.items()
+                   if (shift := state.couriers[courier_id].shift) is None
+                   or (shift["start"] < state.at + HORIZON and shift["end"] > state.at)]
+        if not working:
+            return 1.0
+        return sum(end > state.at + HORIZON for end in working) / len(working)
+
     def admit(self, state, order) -> bool:
         plans = self._reconciled(state)
         now = self._now(state, plans)
@@ -156,7 +210,7 @@ class Policy(Starting):
         if best is None:
             return False
         rise, added, courier_id, i, j = best
-        booked = sum(end > state.at + HORIZON for _, _, end in now.values()) / len(now)
+        booked = self._booked(state, now)
         unused = not plans[courier_id] and not state.couriers[courier_id].order_ids
         if rise < SHARE * order.price:
             return False
@@ -192,9 +246,13 @@ class Policy(Starting):
         now = self._now(state, plans)
         for order_id, donor in self._late(state, plans):
             kept = [s for s in plans[donor] if s[0] != order_id]
-            rest = run(start(state, state.couriers[donor], strict=False),
-                       self._stops(state, kept))[0]
-            best = self._search(state, now, state.orders[order_id], skip=donor)
+            kept_stops = self._stops(state, kept)
+            rest, rest_end = run(start(state, state.couriers[donor], strict=False), kept_stops)
+            if SELF:
+                best = self._search(state, {**now, donor: (kept_stops, rest, rest_end)},
+                                    state.orders[order_id])
+            else:
+                best = self._search(state, now, state.orders[order_id], skip=donor)
             if best is None or rest - now[donor][1] + best[0] < GAIN:
                 continue
             plans[donor] = kept
