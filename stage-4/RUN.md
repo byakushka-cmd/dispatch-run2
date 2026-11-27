@@ -399,8 +399,23 @@ stage-4 work builds on, and it changes no answer:
 - In a read of the past the stop was never made: no time shows it, and no summary counts
   the delivery. The released orders were dispatched until the undo's `at`.
 - What a report changed is kept in snapshots and exports. An import checks that the undo it
-  allows can be made exactly, and refuses the document otherwise. Documents of the stage-1
-  to stage-3 services leave no report to undo.
+  allows can be made exactly, and refuses the document otherwise.
+- Documents of the stage-1 to stage-3 services keep no such record, so the import derives
+  it (`transfer._derive_last_reports`). The last report is the one stop of the courier's
+  orders made at its `reported_at`. Its stored answer gives the orders the courier held
+  before it and those dispatched to it since. The place it set out from is that of the stop
+  it made before. The pay is that leg's blocks shared by the orders on board, and a delivered
+  order goes back to its place by `dispatched_at`. The record is derived exactly or not at
+  all. These cases leave no report to undo, and the undo is `409 wrong_state`:
+  - the courier's first stop of the day, since where it started is not exported;
+  - two stops at the report's second;
+  - two stops at different places at the second before it;
+  - a report whose answer is not stored;
+  - a delivered order dispatched at the same second as another one held, with no stored
+    answer listing both.
+
+  `tools/test_s4_upgrade_undo.py` plays days here and imports them as stage-3 documents. It
+  checks that the derived record is the kept one and that both services undo alike.
 
 ### Two-restaurant orders (stage 4)
 
