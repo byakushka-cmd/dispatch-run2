@@ -590,5 +590,5 @@ has room for at once scored 0.4 against 15.4, and never binding late 1.2: a cour
 early waits at the restaurant, and is no longer free for an order that fits it better.
 
 Where the fleet is short, a refusal almost never leaves a courier unused (150x10, 300x10
-and 600x15, five days each: 24 of 2,950 refusals). The value lost is in refusals and late
+and 600x15, five days each: 31 of 2,905 refusals). The value lost is in refusals and late
 deliveries, not in idle couriers.
