@@ -1,0 +1,37 @@
+{
+  "enabledPlugins": {
+    "feature-dev@anthropic-plugin-directory": true,
+    "band-peer@jam": true
+  },
+  "extraKnownMarketplaces": {
+    "jam": {
+      "source": {
+        "source": "directory",
+        "path": "/Applications/Band.app/Contents/Resources/claude-plugin-marketplace"
+      }
+    }
+  },
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "autoCompactWindow": 250000
+    }
+  },
+  "advisorModel": "fable",
+  "tui": "fullscreen",
+  "theme": "dark-daltonized",
+  "agentPushNotifEnabled": true,
+  "hooks": {
+    "StopFailure": [
+      {
+        "matcher": "rate_limit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/homebrew/bin/python3 /Users/annblinder/Projects/band/factory/hooks/limit_resume.py",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "workspace": "/Users/annblinder/Projects/band",
+  "sessions": 3,
+  "models": {
+    "claude-opus-5-5": {
+      "input": 8688,
+      "cache_write": 9485908,
+      "cache_read": 526172068,
+      "output": 2808281,
+      "first": "2026-11-27T11:23:30.554Z",
+      "last": "2026-11-28T02:01:52.531Z",
+      "sessions": 3
+    }
+  }
+}
