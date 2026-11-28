@@ -529,3 +529,66 @@ nearest idle courier.
 `--mix heavy`: about three times the cancellations, a quarter of the couriers going offline
 and three times the reports sent by mistake. A heavy day is drawn by its own seeded rng on
 top of the simulator's own day.
+
+### The stage-4 default policy (`planner4`)
+
+`app/policies/planner4.py` is the default (no `DISPATCH_POLICY` set). It is planner3 (above)
+planned with baseline4's plans:
+
+- A two-restaurant order is planned with its three stops, its pickups tried next to each
+  other in either order, and it counts once against the capacity (baseline4's timeline).
+- The plans are reconciled with the state as baseline4 reconciles them: a cancelled order
+  leaves its plan, an offline courier's plan keeps only the orders it holds, and after an
+  undo the plan starts with the stop taken back.
+- No order is planned for, or dispatched to, an offline courier, and an offline courier is
+  no one's capacity when admission prices how booked the fleet is.
+- The orders the core gives back (offline, undo) are placed again at once where they fit
+  best, with no price threshold: they are already accepted. One no plan takes in time goes
+  after the plan, of a courier not offline, that ends first.
+- Binding late reads the place and ready time of the plan's first stop, which may be the
+  second restaurant.
+
+Its state is planner3's (`plans`, `replanned_at` in `state.plan`), so a stage-3 export's
+plan state is its own: on a day of one-restaurant orders with no one offline it answers as
+planner3 does. `tools/test_planner4.py` checks each stage-4 rule on hand-built states,
+most against planner4 without that rule, which must answer otherwise.
+
+Measured on stage-4 days of the shipped simulator (`make_day(stage=4)`), in-process
+(`tools/ibench.py --audit`), with its audit on every day. The score is the share of the way
+from baseline4's value to the day's ceiling (every order on time), in percent, clipped at 0.
+Development seeds 43000-43019, 20 days a size:
+
+| days | planner4 mean | lowest | days not above baseline4 | planner3 mean | planner3 days not above |
+|---|---|---|---|---|---|
+| 150x10 | 15.1 | 0.0 | 1 | 7.4 | 6 |
+| 300x10 | 10.0 | 0.0 | 1 | 5.7 | 3 |
+| 300x20 | 13.5 | 0.5 | 0 | 5.9 | 3 |
+| 600x15 | 12.2 | 6.8 | 0 | 6.5 | 2 |
+| 1500x40 | 17.7 | 13.8 | 0 | 7.5 | 0 |
+| 3000x120 | 24.8 | 17.4 | 0 | 9.4 | 0 |
+| 5000x200 (300 restaurants) | 27.2 | 24.9 | 0 | 10.8 | 0 |
+
+What was tried on the same seeds (150x10, 300x10, 600x15 and 1500x40, 80 days), the mean
+change in score against the kept version, and the days up/down:
+
+| change | 150x10 | 300x10 | 600x15 | 1500x40 | all |
+|---|---|---|---|---|---|
+| SHARE 0.10 | +0.13 | −0.33 | −0.20 | +0.28 | −0.03 (15 up, 23 down) |
+| SHARE 0.40 | +1.52 | +1.19 | −0.06 | −0.25 | +0.60 (43 up, 29 down) |
+| SHARE 0.55 | −1.19 | +0.98 | +0.04 | +0.46 | +0.07 (44 up, 32 down) |
+| PRICE 4 | +0.50 | +0.51 | −1.19 | −3.40 | −0.89 |
+| PRICE 12 | −2.92 | −1.85 | −1.02 | −1.95 | −1.94 |
+| PRICE 16 | −5.97 | −2.44 | −2.61 | −3.60 | −3.66 |
+| booked to the power 1, not 3 | −6.01 | −1.14 | −0.57 | −1.65 | −2.34 |
+| bind a pickup up to 120 s before the food is ready | −0.11 | +0.13 | −0.73 | −0.17 | −0.22 |
+| bind up to 300 s before | −0.54 | −0.37 | −0.53 | +0.14 | −0.33 |
+| bind up to 600 s before | −0.62 | −0.30 | −0.81 | −0.75 | −0.62 |
+
+SHARE 0.40 and 0.55 change sign from one size to the next, and from each other: seed noise,
+so SHARE stays 0.25. On the five-seed screen, dispatching every planned order the courier
+has room for at once scored 0.4 against 15.4, and never binding late 1.2: a courier sent
+early waits at the restaurant, and is no longer free for an order that fits it better.
+
+Where the fleet is short, a refusal almost never leaves a courier unused (150x10, 300x10
+and 600x15, five days each: 24 of 2,950 refusals). The value lost is in refusals and late
+deliveries, not in idle couriers.
