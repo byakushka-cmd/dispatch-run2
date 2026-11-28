@@ -592,3 +592,31 @@ early waits at the restaurant, and is no longer free for an order that fits it b
 Where the fleet is short, a refusal almost never leaves a courier unused (150x10, 300x10
 and 600x15, five days each: 31 of 2,905 refusals). The value lost is in refusals and late
 deliveries, not in idle couriers.
+
+The hold-out seeds were played once, on the version above (49000-49009, five days at
+5000x200; the heavy mix is `tools/ibench.py --mix heavy`):
+
+| days (hold-out seeds) | mean score | lowest day | days not above baseline4 |
+|---|---|---|---|
+| 150x10, 10 days | 14.9 | 0.0 | 1 (49002) |
+| 300x10, 10 days | 13.4 | 2.8 | 0 |
+| 300x20, 10 days | 17.6 | 9.1 | 0 |
+| 600x15, 10 days | 12.1 | 0.0 | 1 (49002) |
+| 1500x40, 10 days | 17.1 | 8.6 | 0 |
+| 3000x120, 10 days | 24.6 | 18.4 | 0 |
+| 5000x200 (300 restaurants), 5 days | 25.3 | 23.7 | 0 |
+| 300x20 heavy mix, 5 days | 12.0 | 3.1 | 0 |
+| 1500x40 heavy mix, 5 days | 12.0 | 9.9 | 0 |
+
+The days lost are lost to cancellations. A customer can cancel only while the order is
+`placed`, and planner4 keeps an accepted order placed until a courier is about to need it,
+where baseline4 dispatches it as soon as it is within 1,800 s of `ready_at`. So more of
+planner4's orders are cancelled: 38 against 16 on the ten 150x10 days, 330 against 193 on
+the ten 1500x40 days. On 49002 at 150x10 planner4 is 1,689 below baseline4 with three orders
+cancelled against none; at 600x15 it is 14,455 below, with 11 cancelled against 8 and 26
+fewer orders accepted. Sending couriers earlier did not win this back (the rows above for
+binding up to 120, 300 and 600 s before the food is ready).
+
+At 5000/200/300, as a container (`--cpus 2`, two sim days played over HTTP with
+`tools/bench.py`), the longest request took 203 ms and the container used 48 MiB; each day's
+value equalled the in-process one.
