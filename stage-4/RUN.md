@@ -282,7 +282,7 @@ compares another policy with it. Where the text leaves a choice open, it does th
 
 ### The stage-3 default policy (`planner3`)
 
-`app/policies/planner3.py` is the default (no `DISPATCH_POLICY` set). It is planner2 (above)
+`app/policies/planner3.py` was the stage-3 default (stage 4's is `planner4`, below). It is planner2 (above)
 planned with baseline3's timeline: each trip takes the rate in force when it starts, a plan
 starts no earlier than its courier's shift, a courier does not leave for a pickup at or after
 its shift ends, and the insertion search stays exact under traffic. Four more changes:
