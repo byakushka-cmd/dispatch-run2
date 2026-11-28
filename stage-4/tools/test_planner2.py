@@ -27,8 +27,8 @@ def decide(policy, state):
 
 
 def test_it_is_still_offered():
-    """Stage 3's default is planner3 (tools/test_planner3.py); planner2 stays selectable."""
-    assert DEFAULT == "planner3"
+    """Stage 4's default is planner4 (tools/test_planner4.py); planner2 stays selectable."""
+    assert DEFAULT == "planner4"
     assert make("planner2").name == "planner2"
 
 
